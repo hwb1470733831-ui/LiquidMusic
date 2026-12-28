@@ -1,0 +1,3 @@
+# LiquidMusic 核心依赖（极简 < 15 MB，纯标准库 Web 服务 + SQLite 索引）
+yt-dlp>=2025.1.1
+segno>=1.6.1

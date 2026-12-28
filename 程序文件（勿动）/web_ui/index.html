@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LiquidMusic" />
+  <title>LiquidMusic</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg?v=300" />
+  <link rel="apple-touch-icon" href="/icon.svg?v=300" />
+  <link rel="manifest" href="/manifest.json?v=300" />
+  <script>
+    (function(){
+      try {
+        var raw = localStorage.getItem('lm_prefs_v2');
+        var p = raw ? JSON.parse(raw) : {};
+        var mode = p.themeMode || localStorage.getItem('am_theme_mode') || localStorage.getItem('am_theme') || 'light';
+        var resolved = mode === 'system'
+          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : (mode === 'dark' ? 'dark' : 'light');
+        var root = document.documentElement;
+        root.setAttribute('data-theme', resolved);
+        if (p.uiFont) root.setAttribute('data-font-ui', p.uiFont);
+        if (p.uiFontSize) root.setAttribute('data-font-size', p.uiFontSize);
+        if (p.lyricsFont) root.setAttribute('data-font-lyrics', p.lyricsFont);
+        if (p.motion || localStorage.getItem('am_motion')) root.setAttribute('data-motion', p.motion || localStorage.getItem('am_motion'));
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0b0d14' : '#f7f9fc');
+      } catch(e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/tokens.css?v=300" />
+  <link rel="stylesheet" href="/app.css?v=300" />
+  <link rel="stylesheet" href="/modules.css?v=300" />
+</head>
+<body>
+  <!-- 极淡氛围背景光（随当前封面柔和染色） -->
+  <div class="ambient-wash" id="ambient-wash"></div>
+
+  <div class="am-shell" id="am-app">
+    <div class="sidebar-scrim" id="sidebar-scrim" hidden></div>
+
+    <!-- 侧栏收起后左上角悬浮琉璃 Logo（点击随时展开侧栏） -->
+    <button class="floating-brand-btn" id="btn-sidebar-expand" title="展开左侧栏" data-i18n-title="app.expandMenu">
+      <img src="/icon.svg?v=300" alt="LiquidMusic" />
+      <span class="floating-brand-tip" data-i18n="app.expandMenu">展开菜单</span>
+    </button>
+
+    <!-- 左侧悬浮圆角液态毛玻璃浮岛 -->
+    <aside class="glass-sidebar" id="am-sidebar">
+      <div class="sidebar-brand">
+        <button class="brand-toggle-btn" id="btn-sidebar-collapse" title="点击收起左侧栏，沉浸满屏欣赏琉璃唱片架" data-i18n-title="app.collapseSidebar">
+          <img src="/icon.svg?v=300" alt="LiquidMusic" />
+          <div class="brand-meta">
+            <span class="brand-name">LiquidMusic</span>
+            <span class="brand-tag" hidden data-i18n="app.guest">访客</span>
+          </div>
+        </button>
+        <button class="glass-icon-btn" id="btn-theme" title="切换浅色 / 深色外观" data-i18n-title="app.toggleTheme" data-i18n-aria="app.toggleTheme" style="margin-left:auto;">
+          <svg id="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+          <svg id="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" hidden><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input id="search-input" type="search" placeholder="搜索歌曲、艺人、专辑..." data-i18n-placeholder="nav.searchPlaceholder" autocomplete="off" />
+      </div>
+
+      <div class="sidebar-scroll">
+        <!-- 顶部三大核心功能极简卡片（统一透明琉璃质感） -->
+        <div class="side-hero-cards owner-only" aria-label="核心功能">
+          <button class="side-hero-card" id="btn-open-extract">
+            <span class="hero-card-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8V6a2 2 0 012-2h2M20 8V6a2 2 0 00-2-2h-2M4 16v2a2 2 0 002 2h2M20 16v2a2 2 0 01-2 2h-2"/><circle cx="12" cy="12" r="3.2"/></svg>
+            </span>
+            <span class="hero-card-body">
+              <span class="hero-card-title" data-i18n="nav.smartSearch">搜索识曲</span>
+              <span class="hero-card-sub" data-i18n="nav.smartSearchSub">歌名 · 截图 · 识曲</span>
+            </span>
+          </button>
+
+          <button class="side-hero-card card-scan" id="btn-side-scan-all">
+            <span class="hero-card-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 13h18"/><circle cx="17" cy="16" r="1" fill="currentColor" stroke="none"/></svg>
+            </span>
+            <span class="hero-card-body">
+              <span class="hero-card-title" id="side-scan-title" data-i18n="nav.fullScan">全盘扫描</span>
+              <span class="hero-card-sub" id="side-scan-sub" data-i18n="nav.fullScanSub">自动找本地歌</span>
+            </span>
+          </button>
+
+          <button class="side-hero-card" id="btn-open-connect">
+            <span class="hero-card-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zm4 0h2v2h-2zm-4 4h2v2h-2zm4 0h2v2h-2z"/></svg>
+            </span>
+            <span class="hero-card-body">
+              <span class="hero-card-title" data-i18n="nav.share">一键分享</span>
+              <span class="hero-card-sub" data-i18n="nav.shareSub">扫码 · 跨网共享</span>
+            </span>
+          </button>
+        </div>
+
+        <!-- 访客模式顶部快捷卡片：好友共创点歌 + 零上传播自己本机音乐 -->
+        <div class="side-hero-cards guest-only" aria-label="访客功能">
+          <button class="side-hero-card guest-collab-only" id="btn-guest-extract">
+            <span class="hero-card-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8V6a2 2 0 012-2h2M20 8V6a2 2 0 00-2-2h-2M4 16v2a2 2 0 002 2h2M20 16v2a2 2 0 01-2 2h-2"/><circle cx="12" cy="12" r="3.2"/></svg>
+            </span>
+            <span class="hero-card-body">
+              <span class="hero-card-title" data-i18n="nav.smartSearch">搜索识曲</span>
+              <span class="hero-card-sub" data-i18n="nav.guestSearchSub">好友点歌 · 识曲</span>
+            </span>
+          </button>
+
+          <button class="side-hero-card" id="btn-guest-local">
+            <span class="hero-card-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+            </span>
+            <span class="hero-card-body">
+              <span class="hero-card-title" data-i18n="nav.localAudio">本机音乐</span>
+              <span class="hero-card-sub" data-i18n="nav.localAudioSub">零上传直放本地歌</span>
+            </span>
+          </button>
+        </div>
+
+        <div class="side-divider"></div>
+
+        <div class="side-section">
+          <button class="side-item active" data-view="recent">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 4v16"/></svg>
+            <span data-i18n="nav.shelf">唱片架</span><em id="cnt-all" hidden>0</em>
+          </button>
+          <button class="side-item" data-view="songs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="2.8"/><circle cx="18" cy="16" r="2.8"/></svg>
+            <span data-i18n="nav.songs">所有歌曲</span>
+          </button>
+          <button class="side-item" data-view="favorites">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+            <span data-i18n="nav.favorites">已收藏</span><em id="cnt-fav" hidden>0</em>
+          </button>
+          <button class="side-item" data-view="hires">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h3l2-6 4 12 3-8 2 2h4"/></svg>
+            <span data-i18n="nav.hires">Hi-Res</span><span class="side-hires-badge">Hi-Res</span><em id="cnt-hires" hidden>0</em>
+          </button>
+        </div>
+
+        <div class="side-divider"></div>
+
+        <!-- 默认折叠收纳：位置与设备 & 播放列表 -->
+        <div class="side-accordions">
+          <div class="side-accordion owner-only collapsed" id="acc-locations">
+            <div class="side-acc-head">
+              <button class="side-acc-toggle" data-acc="acc-locations" aria-expanded="false">
+                <span class="side-acc-label" data-i18n="nav.locations">位置与设备</span>
+                <span class="usb-live-dot" id="usb-live-dot" hidden title="已检测到外接 U 盘"></span>
+                <svg class="side-acc-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+              </button>
+              <button class="side-mini-action" id="btn-open-folders" title="管理目录与 U 盘" data-i18n-title="nav.manageFolders">+</button>
+            </div>
+            <div class="side-acc-body">
+              <button class="side-item" data-view="archive">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+                <span data-i18n="nav.archive">我的音乐库</span><em id="cnt-archive">0</em>
+              </button>
+              <div id="sidebar-folders"></div>
+              <div id="sidebar-usb"></div>
+            </div>
+          </div>
+
+          <div class="side-accordion collapsed" id="acc-playlists">
+            <div class="side-acc-head">
+              <button class="side-acc-toggle" data-acc="acc-playlists" aria-expanded="false">
+                <span class="side-acc-label" data-i18n="nav.playlists">播放列表</span>
+                <svg class="side-acc-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+              </button>
+              <button class="side-mini-action owner-only" id="btn-new-playlist" title="新建播放列表" data-i18n-title="nav.newPlaylist">+</button>
+            </div>
+            <div class="side-acc-body">
+              <div id="sidebar-playlists"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 左侧栏底部独立固定区域：设置中心入口（不与歌单滚动） -->
+      <div class="sidebar-footer">
+        <button class="sidebar-settings-btn" id="btn-open-settings" aria-label="设置" data-i18n-aria="nav.settings" data-i18n-title="settings.title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
+          </svg>
+          <span data-i18n="nav.settings">设置</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 主内容画布 -->
+    <main class="am-main" id="am-main">
+      <div class="main-topbar-mobile">
+        <button class="glass-icon-btn" id="btn-mobile-sidebar" aria-label="打开菜单">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <span class="mobile-brand-title">LiquidMusic</span>
+        <button class="glass-icon-btn" id="btn-mobile-theme" aria-label="切换外观">◐</button>
+      </div>
+
+      <!-- 3D 透明琉璃唱片架专属无界顶栏（无粗黑大标、无割裂分割线） -->
+      <div class="gallery-topbar" id="gallery-topbar" hidden>
+        <div class="gallery-eyebrow" id="gallery-eyebrow">COLLECTION · 00</div>
+        <div class="gallery-float-controls">
+          <div class="gallery-float-seg" id="gallery-mode-seg">
+            <button class="gseg-btn active" data-shelf-mode="shelf" title="3D 透明琉璃唱片架">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            </button>
+            <button class="gseg-btn" data-shelf-mode="grid" title="网格 / 列表视图">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+            </button>
+          </div>
+          <button class="gallery-float-btn owner-only" id="btn-gallery-enrich" title="自动补齐缺失的高清官方封面与精准歌词">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.8 4.8L18.5 9.5l-4.7 1.7L12 16l-1.8-4.8-4.7-1.7 4.7-1.7L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+          </button>
+          <button class="gallery-float-btn owner-only" id="btn-gallery-rescan" title="刷新资料库">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 12a9 9 0 11-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="page-header" id="page-header">
+        <div class="page-title-block">
+          <div class="page-kicker" id="page-kicker" hidden></div>
+          <h1 id="page-title">LiquidMusic</h1>
+          <p class="page-subtitle" id="page-subtitle">正在读取本地无损资料库...</p>
+        </div>
+        <div class="page-actions">
+          <div class="view-seg" id="shelf-mode-seg" hidden>
+            <button class="seg-btn active" data-shelf-mode="shelf" data-i18n="page.modeShelf">琉璃架</button>
+            <button class="seg-btn" data-shelf-mode="grid" data-i18n="page.modeGrid">网格</button>
+          </div>
+          <button class="am-btn-red" id="btn-play-view">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span data-i18n="page.play">播放</span>
+          </button>
+          <button class="am-btn-tint" id="btn-shuffle-view">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg><span data-i18n="page.shuffle">随机</span>
+          </button>
+          <button class="am-btn-glass owner-only" id="btn-select-mode" hidden data-i18n="page.select">选择</button>
+          <button class="am-btn-glass owner-only" id="btn-enrich-all" data-i18n="page.enrichAll">补全封面歌词</button>
+          <button class="am-btn-glass owner-only" id="btn-rescan" data-i18n="page.refresh">刷新</button>
+          <button class="am-btn-glass owner-only" id="btn-pl-rename" hidden data-i18n="page.renamePl">重命名歌单</button>
+          <button class="am-btn-glass owner-only" id="btn-pl-delete" hidden data-i18n="page.deletePl">删除歌单</button>
+          <button class="am-btn-glass owner-only" id="btn-usb-sync-top" hidden data-i18n="page.exportUsb">导出 U 盘</button>
+        </div>
+      </div>
+
+      <!-- 多选模式顶部状态栏 -->
+      <div class="selection-banner" id="selection-banner" hidden>
+        <div class="selection-banner-left">
+          <span class="selection-count-pill" id="sel-count-text">已选择 0 / 共 0 首</span>
+        </div>
+        <div class="selection-banner-actions">
+          <button class="am-btn-glass btn-xs" id="btn-sel-all" data-i18n="sel.selectAll">全选</button>
+          <button class="am-btn-glass btn-xs" id="btn-sel-none" hidden data-i18n="sel.deselectAll">取消全选</button>
+          <button class="am-btn-tint btn-xs" id="btn-sel-cancel" data-i18n="sel.cancel">取消选择</button>
+        </div>
+      </div>
+
+      <!-- 歌曲列表排序栏 -->
+      <div class="list-toolbar" id="list-toolbar" hidden>
+        <div class="sort-bar">
+          <span class="sort-label" id="sort-bar-label" data-i18n="sort.label">排序</span>
+          <select id="sort-by-select" class="sort-select" aria-label="排序方式">
+            <option value="default">默认排序</option>
+            <option value="added">最近添加</option>
+            <option value="title">歌曲名称</option>
+            <option value="artist">歌手名称</option>
+            <option value="album">专辑名称</option>
+            <option value="duration">歌曲时长</option>
+            <option value="quality">音质规格</option>
+          </select>
+          <button class="sort-dir-btn" id="btn-sort-dir" title="切换升序 / 降序">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+            <span id="sort-dir-text">降序</span>
+          </button>
+          <span class="sort-pl-badge" id="sort-pl-temp-badge" hidden>
+            <span id="sort-pl-temp-text" data-i18n="sort.plTemp">临时排序（不改变歌单手动顺序）</span>
+            <button class="sort-pl-reset" id="btn-sort-pl-reset" data-i18n="sort.plReset">恢复手动顺序</button>
+          </span>
+        </div>
+      </div>
+
+      <div id="content-area"></div>
+
+      <!-- 艺人磁带卡点击后丝滑放大展开的整面极简全景视图（透明琉璃方盒 FLIP 动效） -->
+      <section class="vinyl-showcase" id="vinyl-showcase" hidden aria-label="艺人磁带卡详情">
+        <div class="showcase-bg" id="showcase-bg"></div>
+        <div class="showcase-inner">
+          <div class="showcase-topbar">
+            <button class="showcase-back-btn" id="btn-showcase-back">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M15 18l-6-6 6-6"/></svg>
+              <span data-i18n="page.backToShelf">返回唱片架</span>
+            </button>
+            <span class="showcase-meta-pill" id="showcase-meta-pill">01 · LOSSLESS</span>
+          </div>
+
+          <div class="showcase-grid">
+            <div class="showcase-left">
+              <div class="showcase-crystal-unit" id="showcase-vinyl-unit" title="点击展开全屏歌词与播放视图">
+                <div class="showcase-crystal-case" id="showcase-art-slot"></div>
+              </div>
+              <div class="showcase-info">
+                <h2 id="showcase-title">艺人名称</h2>
+                <p id="showcase-artist">艺人合集</p>
+                <div class="showcase-sub" id="showcase-sub">1 首曲目 · 4 分钟</div>
+                <div class="showcase-actions">
+                  <button class="am-btn-red" id="btn-showcase-play">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span data-i18n="page.playAll">播放全部</span>
+                  </button>
+                  <button class="am-btn-tint" id="btn-showcase-shuffle">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg><span data-i18n="page.shuffle">随机</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="showcase-right">
+              <div class="showcase-track-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span id="showcase-track-head">收录曲目</span>
+                <button class="am-btn-glass btn-xs owner-only" id="btn-showcase-select" hidden>选择</button>
+              </div>
+              <div class="selection-banner" id="showcase-selection-banner" hidden style="margin-bottom:10px;">
+                <div class="selection-banner-left">
+                  <span class="selection-count-pill" id="sc-sel-count-text">已选择 0 / 共 0 首</span>
+                </div>
+                <div class="selection-banner-actions">
+                  <button class="am-btn-glass btn-xs" id="btn-sc-sel-all">全选</button>
+                  <button class="am-btn-glass btn-xs" id="btn-sc-sel-none" hidden>取消全选</button>
+                  <button class="am-btn-tint btn-xs" id="btn-sc-sel-cancel">取消选择</button>
+                </div>
+              </div>
+              <div class="showcase-track-list" id="showcase-track-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 待播清单遮罩（平板/手机生效） -->
+    <div class="queue-scrim" id="queue-scrim" hidden></div>
+
+    <!-- 右侧/浮层/底部液态玻璃待播清单 -->
+    <aside class="queue-panel" id="queue-panel" hidden>
+      <div class="queue-drag-handle" id="queue-drag-handle" aria-hidden="true"><span></span></div>
+      <div class="queue-head">
+        <span id="queue-head-title" data-i18n="queue.title">待播清单</span>
+        <button class="icon-close" id="btn-close-queue" aria-label="关闭待播清单" data-i18n-aria="app.close">✕</button>
+      </div>
+      <div class="queue-now-label" id="queue-now-label" data-i18n="queue.now">正在播放</div>
+      <div id="queue-now"></div>
+      <div class="queue-now-label" id="queue-next-label" style="margin-top:16px;" data-i18n="queue.next">接下来播放</div>
+      <div class="queue-list" id="queue-list"></div>
+    </aside>
+
+    <!-- 多选模式独立悬浮批量操作栏 -->
+    <div class="batch-bar-wrap" id="batch-bar-wrap" hidden>
+      <div class="batch-bar" role="toolbar" aria-label="批量操作">
+        <span class="batch-bar-summary" id="batch-count-badge">已选 0 首</span>
+        <button class="batch-btn" id="batch-btn-play-next" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4l10 8-10 8V4zM19 5v14"/></svg>
+          <span data-i18n="batch.playNext">下一首播放</span>
+        </button>
+        <button class="batch-btn" id="batch-btn-enqueue" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h12M4 18h8M19 14v6M16 17h6"/></svg>
+          <span data-i18n="batch.enqueue">加入待播</span>
+        </button>
+        <button class="batch-btn" id="batch-btn-fav" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+          <span data-i18n="batch.fav">收藏</span>
+        </button>
+        <button class="batch-btn" id="batch-btn-unfav" disabled hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78zM3 3l18 18"/></svg>
+          <span data-i18n="batch.unfav">取消收藏</span>
+        </button>
+        <button class="batch-btn" id="batch-btn-add-pl" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13M3 7h4M3 11h4M3 15h4"/></svg>
+          <span data-i18n="batch.addPl">添加到歌单</span>
+        </button>
+        <button class="batch-btn" id="batch-btn-new-pl" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          <span data-i18n="batch.newPl">新建歌单</span>
+        </button>
+        <button class="batch-btn" id="batch-btn-enrich" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.8 4.8L18.5 9.5l-4.7 1.7L12 16l-1.8-4.8-4.7-1.7 4.7-1.7L12 3z"/></svg>
+          <span data-i18n="batch.enrich">补全封面歌词</span>
+        </button>
+        <button class="batch-btn" id="batch-btn-usb-export" disabled hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M8 11l4 4 4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+          <span data-i18n="batch.exportUsb">导出 U 盘</span>
+        </button>
+        <button class="batch-btn" id="batch-btn-rm-pl" disabled hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/></svg>
+          <span data-i18n="batch.rmPl">从歌单移除</span>
+        </button>
+        <button class="batch-btn danger" id="batch-btn-delete" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
+          <span data-i18n="batch.delete">删除歌曲</span>
+        </button>
+        <button class="batch-btn" id="batch-btn-exclude" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>
+          <span data-i18n="batch.exclude">仅从曲库移除</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 后台批处理进度悬浮卡片 -->
+    <div class="batch-progress-toast" id="batch-progress-toast" hidden>
+      <div class="bp-head">
+        <span id="bp-title">正在处理批量任务</span>
+        <button class="am-btn-glass btn-xs" id="btn-bp-cancel">取消</button>
+      </div>
+      <div class="bp-sub" id="bp-sub">0 / 0</div>
+      <div class="bp-track"><div class="bp-fill" id="bp-fill"></div></div>
+    </div>
+
+    <!-- 底部纤薄悬浮琉璃播控条（桌面全功能 + 手机端迷你播放器 + 左右滑切歌） -->
+    <div class="liquid-dock-wrap">
+      <div class="liquid-dock is-idle" id="liquid-dock">
+        <div class="dock-mini-progress" aria-hidden="true"><div class="dock-mini-progress-fill" id="dock-mini-fill"></div></div>
+        <div class="dock-left" id="dock-open-immersive" title="点击展开沉浸歌词与全屏视图（手机可左右滑动切歌）">
+          <div class="dock-cover-box paused" id="dock-cover">
+            <img class="dock-idle-brand" src="/icon.svg?v=300" alt="LiquidMusic" />
+          </div>
+          <div class="dock-meta">
+            <div class="dock-title-row">
+              <span class="dock-title" id="dock-title"></span>
+              <span class="lossless-chip" id="dock-lossless" hidden>无损</span>
+            </div>
+            <div class="dock-sub" id="dock-sub"></div>
+          </div>
+        </div>
+
+        <div class="dock-center">
+          <div class="dock-transport">
+            <button class="dock-btn sm" id="btn-shuffle" title="随机播放">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+            </button>
+            <button class="dock-btn" id="btn-prev" title="上一首">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+            </button>
+            <button class="dock-play-pill" id="btn-play" title="播放 / 暂停">
+              <svg id="icon-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 001.52.85l11.02-6.86a1 1 0 000-1.7L9.52 4.29A1 1 0 008 5.14z"/></svg>
+              <svg id="icon-pause" viewBox="0 0 24 24" fill="currentColor" hidden><path d="M6.5 5h4v14h-4zm7 0h4v14h-4z"/></svg>
+            </button>
+            <button class="dock-btn" id="btn-next" title="下一首">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+            </button>
+            <button class="dock-btn sm" id="btn-repeat" title="循环模式">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 014-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 01-4 4H3"/></svg>
+              <span class="repeat-one-dot" id="repeat-one-dot" hidden>1</span>
+            </button>
+          </div>
+          <!-- 极细冰川蓝琉璃进度条 -->
+          <div class="dock-progress-row">
+            <span class="time-mono" id="dock-cur">0:00</span>
+            <div class="am-slider" id="dock-slider" role="slider" aria-label="播放进度">
+              <div class="am-slider-track"><div class="am-slider-fill" id="dock-slider-fill"></div></div>
+            </div>
+            <span class="time-mono" id="dock-dur">0:00</span>
+          </div>
+        </div>
+
+        <div class="dock-right">
+          <button class="dock-play-pill mobile-dock-only" id="btn-mobile-play" title="播放 / 暂停">
+            <svg id="m-icon-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 001.52.85l11.02-6.86a1 1 0 000-1.7L9.52 4.29A1 1 0 008 5.14z"/></svg>
+            <svg id="m-icon-pause" viewBox="0 0 24 24" fill="currentColor" hidden><path d="M6.5 5h4v14h-4zm7 0h4v14h-4z"/></svg>
+          </button>
+          <button class="dock-btn mobile-dock-only" id="btn-mobile-next" title="下一首">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+          </button>
+          <button class="dock-quality-pill" id="dock-quality-btn" title="点击切换在线播放音质（无损 / 320k / 流畅）">无损</button>
+          <button class="dock-btn" id="dock-fav-btn" title="喜欢">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+          </button>
+          <button class="dock-btn" id="btn-open-lyrics" title="沉浸全屏与同步歌词">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/><path d="M8.5 11h7M8.5 14h4.5"/></svg>
+          </button>
+          <button class="dock-btn" id="btn-toggle-queue" title="待播清单">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="2" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <div class="dock-vol-wrap">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 10v4h4l5 5V5L7 10H3zm13.5 2A4.5 4.5 0 0014 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
+            <div class="am-slider vol-slider" id="vol-slider" role="slider" aria-label="音量">
+              <div class="am-slider-track"><div class="am-slider-fill" id="vol-slider-fill" style="transform:scaleX(0.9);"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       LiquidMusic 沉浸全屏视图 + 光盘封面 + 大平板待机（StandBy）模式
+       ================================================================= -->
+  <div class="immersive-overlay" id="immersive-overlay" hidden>
+    <div class="immersive-bg" id="immersive-bg"></div>
+    <div class="immersive-bg-blob" id="immersive-bg-blob"></div>
+    <div class="immersive-scrim"></div>
+    <div class="imm-sheet-handle" id="imm-sheet-handle" title="向下滑动收起"><span></span></div>
+
+    <!-- 顶部浮层：时钟（待机模式常显）+ 无损标 + 三个精致液态按钮 -->
+    <div class="imm-top-bar">
+      <div class="imm-top-left">
+        <div class="standby-clock" id="standby-clock">
+          <span class="clock-hm" id="clock-hm">09:30</span>
+          <span class="clock-date" id="clock-date">12月28日 星期一</span>
+        </div>
+        <span class="imm-lossless-badge" id="imm-quality">Hi-Res Lossless</span>
+      </div>
+      <div class="imm-top-right auto-hide-ui">
+        <button class="imm-glass-pill mobile-only-pill" id="btn-imm-mobile-lyrics" aria-pressed="false" aria-controls="imm-lyrics" data-i18n="player.lyricsToggleShort">歌词</button>
+        <button class="imm-glass-pill" id="btn-toggle-disc-mode" data-i18n="player.discToSquare">切方封面</button>
+        <button class="imm-glass-pill" id="btn-toggle-standby" data-i18n="player.standby">平板待机模式</button>
+        <button class="imm-round-btn" id="btn-close-immersive" aria-label="收起全屏" data-i18n-aria="app.close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="imm-stage" id="imm-stage">
+      <!-- 左侧：旋转光盘 / 经典方封面 + 极简播控 -->
+      <div class="imm-left">
+        <div class="artwork-stage" id="imm-artwork-stage" data-i18n-title="player.lyrics" title="沉浸全屏与同步歌词">
+          <!-- 经典圆角大封面 -->
+          <div class="square-artwork paused" id="imm-square-art"></div>
+          <!-- 旋转光盘/黑胶唱片模式 -->
+          <div class="disc-artwork paused" id="imm-disc-art" hidden>
+            <div class="disc-glow" id="disc-glow"></div>
+            <div class="disc-platter">
+              <div class="disc-grooves"></div>
+              <div class="disc-sheen"></div>
+              <div class="disc-label-art" id="disc-label-art"></div>
+              <div class="disc-spindle"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 移动端竖屏精简双行歌词预览（轻点展开全屏大歌词） -->
+        <button class="imm-mobile-lyric-preview" id="imm-mobile-lyric-preview" type="button">
+          <span class="mlp-cur" id="mlp-cur">轻点查看同步歌词</span>
+          <span class="mlp-next" id="mlp-next"></span>
+        </button>
+
+        <div class="imm-info-row">
+          <div class="imm-text-col">
+            <h2 id="imm-title">未选择歌曲</h2>
+            <p id="imm-artist">—</p>
+          </div>
+          <div class="imm-mini-ops auto-hide-ui">
+            <button class="imm-round-btn" id="imm-fav" title="喜欢">♡</button>
+            <button class="imm-round-btn" id="imm-more-btn" title="下载、歌词校准、编辑与导出">···</button>
+          </div>
+        </div>
+
+        <!-- 极简液态玻璃进度条 -->
+        <div class="imm-progress-wrap auto-hide-ui">
+          <div class="am-slider imm-slider" id="imm-slider" role="slider" aria-label="播放进度">
+            <div class="am-slider-track"><div class="am-slider-fill" id="imm-slider-fill"></div></div>
+          </div>
+          <div class="imm-times">
+            <span id="imm-cur">0:00</span>
+            <span id="imm-dur">0:00</span>
+          </div>
+        </div>
+
+        <!-- 大气极简播控 -->
+        <div class="imm-controls auto-hide-ui">
+          <button class="imm-ctrl-btn sm" id="imm-shuffle" title="随机">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+          </button>
+          <button class="imm-ctrl-btn" id="imm-prev" title="上一首">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+          </button>
+          <button class="imm-ctrl-btn play-hero" id="imm-play" title="播放 / 暂停">
+            <svg id="imm-icon-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 001.52.85l11.02-6.86a1 1 0 000-1.7L9.52 4.29A1 1 0 008 5.14z"/></svg>
+            <svg id="imm-icon-pause" viewBox="0 0 24 24" fill="currentColor" hidden><path d="M6.5 5h4v14h-4zm7 0h4v14h-4z"/></svg>
+          </button>
+          <button class="imm-ctrl-btn" id="imm-next" title="下一首">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+          </button>
+          <button class="imm-ctrl-btn sm" id="imm-repeat" title="循环">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 014-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 01-4 4H3"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 右侧：60fps Apple Music 居中实时滚动歌词（零原生滚动条！） -->
+      <div class="imm-right">
+        <div class="imm-lyrics-meta auto-hide-ui">
+          <span id="lyrics-source-badge">正在匹配精准歌词...</span>
+          <div class="lyrics-tools">
+            <button class="lrc-tiny-btn" id="btn-lrc-minus" title="歌词提前 0.5 秒">-0.5s</button>
+            <span class="lrc-offset-val" id="lrc-offset-val">0.0s</span>
+            <button class="lrc-tiny-btn" id="btn-lrc-plus" title="歌词延后 0.5 秒">+0.5s</button>
+            <button class="lrc-tiny-btn" id="btn-lrc-refresh" data-i18n="player.lrcRefresh">重搜歌词</button>
+            <button class="lrc-tiny-btn" id="btn-lrc-edit" data-i18n="player.lrcEdit">编辑LRC</button>
+          </div>
+        </div>
+        <div class="imm-lyrics-viewport" id="imm-lyrics">
+          <div class="imm-lyrics-empty">暂无同步歌词</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="standby-hint" id="standby-hint" hidden data-i18n="player.standbyHint">平板待机光盘模式已开启（屏幕保持常亮）· 轻点屏幕任意处唤出控制</div>
+  </div>
+
+  <!-- 拖放导入音频浮层 -->
+  <div class="drop-overlay" id="drop-overlay" hidden>
+    <div class="drop-box">
+      <div class="drop-icon">♫</div>
+      <h3 data-i18n="drop.title">松开即可导入到你的音乐资料库</h3>
+      <p data-i18n="drop.sub">支持 FLAC / WAV / ALAC / M4A / MP3，纯外文文件名自动译为中文</p>
+    </div>
+  </div>
+
+  <!-- 上下文菜单遮罩与面板（桌面自适应方向 + 手机底部操作面板） -->
+  <div class="ctx-scrim" id="ctx-scrim" hidden></div>
+  <div class="ctx-menu" id="ctx-menu" hidden></div>
+
+  <!-- 弹窗：独立二级歌单选择器（支持搜索 18+ 歌单与新建） -->
+  <div class="am-modal-bg" id="modal-playlist-picker" hidden>
+    <div class="am-modal" style="max-width:440px;">
+      <div class="am-modal-head">
+        <h3 id="pl-picker-title" data-i18n="pl.pickerTitle">添加到播放列表</h3>
+        <button class="icon-close" data-close="modal-playlist-picker" aria-label="关闭" data-i18n-aria="app.close">✕</button>
+      </div>
+      <div class="am-modal-body">
+        <p class="modal-desc" id="pl-picker-subtitle">选择目标播放列表</p>
+        <button class="pl-picker-item pl-picker-create" id="btn-pl-picker-new">
+          <span data-i18n="pl.newAndAdd">+ 新建歌单并添加</span>
+          <span class="pl-picker-meta">›</span>
+        </button>
+        <input type="search" id="pl-picker-search" class="pl-picker-search" placeholder="搜索已有播放列表..." data-i18n-placeholder="pl.searchPlaceholder" autocomplete="off" />
+        <div class="pl-picker-list" id="pl-picker-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 1：管理电脑文件夹 & U 盘 -->
+  <div class="am-modal-bg" id="modal-folders" hidden>
+    <div class="am-modal">
+      <div class="am-modal-head">
+        <h3>管理音乐文件夹与设备</h3>
+        <button class="icon-close" data-close="modal-folders">✕</button>
+      </div>
+      <div class="am-modal-body">
+        <div class="full-scan-banner">
+          <div class="full-scan-banner-info">
+            <div class="full-scan-banner-title">自动找全电脑里的所有音乐</div>
+            <div class="full-scan-banner-desc" id="modal-full-scan-desc">不用一个个手动找目录，点一下即可全盘扫描本地所有歌曲（自动跳过系统提示音与软件缓存）。</div>
+          </div>
+          <button class="am-btn-red" id="btn-modal-scan-all">🔍 一键扫描本机音频</button>
+        </div>
+        <div class="modal-block">
+          <div class="block-label">电脑本地音乐目录（自动递归扫描全部音频）</div>
+          <div class="folder-list" id="modal-folder-list"></div>
+          <div class="folder-add-row">
+            <button class="am-btn-red" id="btn-browse-folder">选择电脑文件夹...</button>
+            <button class="am-btn-tint" id="btn-import-local">导入单个音频文件</button>
+            <input type="text" id="manual-folder-input" placeholder="或直接粘贴路径，如 D:\Music" />
+            <button class="am-btn-glass" id="btn-add-folder-manual">添加</button>
+          </div>
+          <div class="suggested-row" id="suggested-folders-row"></div>
+        </div>
+        <div class="modal-block">
+          <div class="block-label">已检测到的外接 U 盘 / 移动硬盘</div>
+          <div class="folder-list" id="modal-usb-list"></div>
+        </div>
+        <div class="modal-block">
+          <div class="block-label">已从曲库移除的歌曲（保留本地文件，可随时恢复入库）</div>
+          <div class="folder-list" id="modal-excluded-tracks-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 2：贴顶式双态胶囊「搜索 · 识图」/「一键识曲」合一弹窗（适配手机/平板/电脑） -->
+  <div class="am-modal-bg am-modal-top" id="modal-extract" hidden>
+    <div class="am-modal am-modal-wide smart-modal" id="smart-modal-card">
+      <!-- 顶部双态液态胶囊切换栏 -->
+      <div class="smart-capsule-bar">
+        <div class="smart-capsule-spacer"></div>
+        <div class="smart-mode-pill" id="smart-mode-pill" role="tablist" aria-label="搜索与听歌识曲切换">
+          <button class="smart-pill-btn active" data-smart-tab="search" role="tab" aria-selected="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+            <span data-i18n="smart.tabSearch">搜索 · 识图</span>
+          </button>
+          <button class="smart-pill-btn" data-smart-tab="recognize" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 00-3 3v7a3 3 0 006 0V5a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2M12 19v3M8 22h8"/></svg>
+            <span data-i18n="smart.tabRecognize">一键识曲</span>
+          </button>
+        </div>
+        <button class="icon-close" data-close="modal-extract" aria-label="关闭" data-i18n-aria="app.close">✕</button>
+      </div>
+
+      <!-- 左侧模式：搜索 / 截图识图 / 丢链接 -->
+      <div id="smart-panel-search">
+        <div class="smart-head">
+          <div class="smart-input-pill">
+            <svg class="smart-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+            <input type="text" id="smart-input" placeholder="输入歌名、一句歌词、丢链接，或 Ctrl+V 贴截图..." data-i18n-placeholder="smart.placeholder" autocomplete="off" />
+            <label class="smart-cam-btn" id="btn-smart-ocr-label" title="上传手机/电脑截图识字找歌">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <span data-i18n="smart.ocrBtn">识图</span>
+              <input type="file" id="smart-ocr-file" accept="image/*" hidden />
+            </label>
+            <button class="am-btn-red btn-xs" id="btn-smart-go" data-i18n="smart.goBtn">搜索</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧模式：一键听歌识曲 + 音频/短视频片段识 BGM -->
+      <div id="smart-panel-recognize" class="rec-panel" hidden>
+        <div class="rec-stage">
+          <button class="rec-orb-btn" id="btn-rec-toggle" type="button" title="点击开始或停止听歌识曲">
+            <span class="rec-ring r1"></span>
+            <span class="rec-ring r2"></span>
+            <span class="rec-ring r3"></span>
+            <span class="rec-orb-core" id="rec-orb-core">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 12h2.5l2-5 3.5 10 3.5-8 2.5 5 1.5-2H21"/></svg>
+            </span>
+          </button>
+          <div class="rec-status-title" id="rec-status-title" data-i18n="smart.recTitle">轻点开始听歌识曲</div>
+          <div class="rec-status-sub" id="rec-status-sub" data-i18n="smart.recSub">把手机/电脑靠近音乐播放源，约 6~8 秒自动识别歌名与高清封面</div>
+          <div class="rec-action-row">
+            <button class="am-btn-red btn-xs" id="btn-rec-action" data-i18n="smart.recStart">开始识曲</button>
+            <label class="am-btn-glass btn-xs rec-file-label">
+              <span data-i18n="smart.recUpload">上传录音 / 短视频识 BGM</span>
+              <input type="file" id="smart-rec-file" accept="audio/*,video/*" hidden />
+            </label>
+          </div>
+        </div>
+
+        <!-- 首次未安装 shazamio 引擎时：零命令行一键安装卡片 -->
+        <div id="smart-shazam-install-card" class="ocr-install-card" hidden>
+          <div class="ocr-install-icon">🎵</div>
+          <div class="ocr-install-content">
+            <div class="ocr-install-title" id="shazam-install-title">一键开启免费听歌识曲</div>
+            <div class="ocr-install-desc" id="shazam-install-desc">
+              首次使用听歌识曲需自动安装一次免费开源指纹引擎（免注册、免 API Key、约 6 MB），无需任何命令行操作。
+            </div>
+            <div class="ocr-install-actions">
+              <button class="am-btn-red" id="btn-install-shazam">一键安装识曲引擎</button>
+              <button class="smart-link-btn" id="btn-toggle-shazam-log" hidden>查看安装进度</button>
+            </div>
+            <pre id="shazam-install-log" class="smart-log-fold" hidden></pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="smart-subbar">
+        <div class="smart-sources" id="smart-sources">
+          <button class="src-chip active" data-src="bilibili">B站</button>
+          <button class="src-chip" data-src="youtube">YouTube</button>
+          <button class="src-chip" data-src="soundcloud">SoundCloud</button>
+        </div>
+        <span class="smart-tip" id="smart-tip">支持搜歌名、贴截图、丢链接，或点右上角「一键识曲」</span>
+      </div>
+
+      <div class="smart-body">
+        <!-- 截图识字预览 + 可点选短语标签 -->
+        <div id="smart-ocr-bar" class="smart-ocr-bar" hidden>
+          <img id="smart-ocr-thumb" class="smart-ocr-thumb" alt="截图预览" />
+          <div class="smart-ocr-right">
+            <div class="smart-ocr-label" id="smart-ocr-label">已识别图片文字（点任意词可切换搜歌）</div>
+            <div class="smart-ocr-chips" id="smart-ocr-chips"></div>
+          </div>
+        </div>
+
+        <!-- 首次使用识图未安装组件时：零命令行一键安装引导卡片 -->
+        <div id="smart-ocr-install-card" class="ocr-install-card" hidden>
+          <div class="ocr-install-icon">📷</div>
+          <div class="ocr-install-content">
+            <div class="ocr-install-title" id="ocr-install-title">开启本地离线识图找歌</div>
+            <div class="ocr-install-desc" id="ocr-install-desc">
+              首次使用截图识字需自动安装一次免费离线引擎（约 45 MB），图片全程仅在你的电脑本地识别、保护隐私，无需任何命令行操作。
+            </div>
+            <div class="ocr-install-actions">
+              <button class="am-btn-red" id="btn-install-ocr">一键安装识图功能</button>
+              <button class="smart-link-btn" id="btn-toggle-ocr-log" hidden>查看安装进度</button>
+            </div>
+            <pre id="ocr-install-log" class="smart-log-fold" hidden></pre>
+          </div>
+        </div>
+
+        <!-- 命中多 P 合集时的轻量选择条（平时隐藏） -->
+        <div id="smart-multip-bar" class="smart-banner" hidden>
+          <span id="smart-multip-text">检测到该链接包含多集音频</span>
+          <div style="display:flex;gap:8px;">
+            <button class="am-btn-glass btn-xs" id="btn-multip-one">仅获取第 1 首</button>
+            <button class="am-btn-red btn-xs" id="btn-multip-all">全部批量获取</button>
+          </div>
+        </div>
+
+        <!-- 解析出的标准歌曲信息卡片（搜歌/分享命中时轻量展示） -->
+        <div id="smart-meta-bar" class="share-meta-card" hidden></div>
+
+        <!-- 搜索结果卡片列表 -->
+        <div id="smart-results" class="smart-results">
+          <div class="smart-empty">
+            <div class="smart-empty-icons">♫ · 📷 · 🔗</div>
+            <div>想听什么直接打歌名或一句歌词，也可以把听歌/视频截图直接 <strong>Ctrl+V</strong> 贴进来</div>
+          </div>
+        </div>
+
+        <!-- 极简底部获取进度胶囊（默认隐藏黑底代码日志，点“详情”才展开） -->
+        <div id="smart-progress-bar" class="smart-progress" hidden>
+          <div class="smart-progress-row">
+            <span class="progress-dot" id="smart-progress-dot"></span>
+            <span class="smart-progress-text" id="smart-progress-text">正在获取无损音频...</span>
+            <button class="smart-link-btn" id="btn-toggle-log">详情</button>
+            <button class="am-btn-red btn-xs" id="btn-play-new" hidden>▶ 立即播放</button>
+          </div>
+          <pre id="extract-log-pre" class="smart-log-fold" hidden></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 3：编辑歌曲信息与封面（Tag 编辑器） -->
+  <div class="am-modal-bg" id="modal-edit" hidden>
+    <div class="am-modal">
+      <div class="am-modal-head">
+        <h3>编辑歌曲信息与封面</h3>
+        <button class="icon-close" data-close="modal-edit">✕</button>
+      </div>
+      <div class="am-modal-body">
+        <div class="edit-grid">
+          <div class="edit-cover-col">
+            <div class="edit-cover-preview" id="edit-cover-preview"></div>
+            <label class="am-btn-glass btn-xs" style="text-align:center;cursor:pointer;">
+              更换封面图
+              <input type="file" id="edit-cover-file" accept="image/*" hidden />
+            </label>
+          </div>
+          <div class="edit-fields">
+            <label>歌曲名称<input type="text" id="edit-title" /></label>
+            <label>艺人 / 作者<input type="text" id="edit-artist" /></label>
+            <label>专辑 / 分类<input type="text" id="edit-album" /></label>
+            <label class="am-check"><input type="checkbox" id="edit-write-file" checked /><span>同时无损写回音频文件元数据（零音质损耗，平板/车载直接识别）</span></label>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="am-btn-glass" data-close="modal-edit">取消</button>
+          <button class="am-btn-red" id="btn-save-edit">保存修改</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 4：手动粘贴 / 编辑标准 LRC 歌词 -->
+  <div class="am-modal-bg" id="modal-lrc-edit" hidden>
+    <div class="am-modal">
+      <div class="am-modal-head">
+        <h3>编辑 / 粘贴 LRC 同步歌词</h3>
+        <button class="icon-close" data-close="modal-lrc-edit">✕</button>
+      </div>
+      <div class="am-modal-body">
+        <p class="modal-desc">支持标准 LRC 格式（如 <code>[00:12.50] 这一句歌词</code>）。留空保存将恢复自动匹配。</p>
+        <textarea id="lrc-editor-text" rows="10" placeholder="[00:10.00] 粘贴 LRC 同步歌词..."></textarea>
+        <div class="modal-foot">
+          <button class="am-btn-glass" data-close="modal-lrc-edit">取消</button>
+          <button class="am-btn-red" id="btn-save-lrc">保存歌词</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 5：导出歌曲到 U 盘 -->
+  <div class="am-modal-bg" id="modal-usb-export" hidden>
+    <div class="am-modal">
+      <div class="am-modal-head">
+        <h3>导出歌曲到 U 盘</h3>
+        <button class="icon-close" data-close="modal-usb-export">✕</button>
+      </div>
+      <div class="am-modal-body">
+        <p class="modal-desc" id="usb-export-desc">将选中的歌曲保存到 U 盘的 Music 文件夹中。</p>
+        <div class="edit-fields">
+          <label>选择目标 U 盘<select id="usb-export-drive"></select></label>
+          <label>导出格式
+            <select id="usb-export-fmt">
+              <option value="mp3">320kbps 最高音质 MP3（带中文歌名与封面，车载/平板 100% 识别）</option>
+              <option value="original">原样拷贝最高无损原档（FLAC / 原格式）</option>
+              <option value="alac">苹果原生无损 ALAC（.m4a，iPad 原生支持）</option>
+            </select>
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button class="am-btn-glass" data-close="modal-usb-export">取消</button>
+          <button class="am-btn-red" id="btn-confirm-usb-export">开始写入 U 盘</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 6：二维码分享与权限隔离（局域网扫码 + 跨网 HTTPS 共享，均支持失效与主动撤销） -->
+  <div class="am-modal-bg" id="modal-connect" hidden>
+    <div class="am-modal am-modal-wide">
+      <div class="am-modal-head">
+        <h3 data-i18n="share.modalTitle">二维码分享与无线连接</h3>
+        <button class="icon-close" data-close="modal-connect" aria-label="关闭" data-i18n-aria="app.close">✕</button>
+      </div>
+      <div class="am-modal-body">
+        <div class="modal-tabs" id="connect-tabs">
+          <button class="modal-tab active" data-ctab="lan" data-i18n="share.tabLan">局域网二维码分享（同一 Wi-Fi）</button>
+          <button class="modal-tab" data-ctab="wan" data-i18n="share.tabWan">跨网 HTTPS 分享（异地 / 5G）</button>
+        </div>
+
+        <div class="wan-settings-card" style="margin-bottom:12px;">
+          <div class="wan-setting-row">
+            <div>
+              <div class="wan-setting-label" data-i18n="share.permTitle">分享访客权限隔离（局域网 / 二维码 / 跨网统一生效）</div>
+              <div class="wan-setting-hint" data-i18n="share.permDesc">访客仅允许浏览、搜索、播放、查看封面与歌词、使用个人临时待播队列；严禁删除歌曲、修改歌单/收藏/元数据、操作主机目录或修改主机设置。</div>
+            </div>
+          </div>
+          <label class="set-switch-row" style="padding:4px 0 0;">
+            <span data-i18n="share.allowDownload">允许分享访客下载授权范围内的音频文件</span>
+            <input type="checkbox" class="set-switch-input" id="share-allow-download-chk" checked />
+          </label>
+        </div>
+
+        <div id="ctab-lan" class="modal-block">
+          <div class="qr-connect-card">
+            <div class="qr-img-box">
+              <img id="connect-qr-img" src="/api/qr" alt="扫码连接音乐站" />
+            </div>
+            <div class="qr-info-col">
+              <div class="qr-step-title" id="lan-share-status-badge" style="color:var(--success);">● 局域网访客分享已开启（只读权限隔离）</div>
+              <div class="qr-step-desc" data-i18n="share.lanDesc">同一 Wi-Fi 下手机/平板一扫即听无损；链接自带只读口令，随时可刷新作废或一键撤销。</div>
+              <div class="lan-box" style="margin-top:8px;">
+                <code id="connect-lan-url">检测中...</code>
+                <button class="am-btn-red btn-xs" id="btn-copy-lan" data-i18n="share.copyLink">复制链接</button>
+              </div>
+              <div class="wan-token-row" style="margin-top:8px;flex-wrap:wrap;gap:8px;">
+                <span><span data-i18n="share.codeLabel">分享口令：</span><strong id="lan-token-text">—</strong></span>
+                <select id="lan-ttl-select" class="sort-select" aria-label="分享有效期">
+                  <option value="1">1 小时有效</option>
+                  <option value="24" selected>24 小时有效</option>
+                  <option value="168">7 天有效</option>
+                  <option value="0">长期有效（直至手动撤销）</option>
+                </select>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button class="am-btn-glass btn-xs" id="btn-lan-rotate" data-i18n="share.rotateCode">换新口令</button>
+                  <button class="am-btn-glass btn-xs" id="btn-lan-revoke" style="color:var(--danger);" data-i18n="share.revoke">撤销分享</button>
+                  <button class="am-btn-red btn-xs" id="btn-lan-enable" hidden data-i18n="share.reenable">重新开启</button>
+                </div>
+              </div>
+              <div class="qr-ip-switcher" id="qr-ip-switcher"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="ctab-wan" class="modal-block" hidden>
+          <div class="wan-settings-card">
+            <div class="wan-setting-row">
+              <div class="wan-setting-label" data-i18n="share.wanQuality">外网默认推送音质</div>
+              <select id="wan-quality-select" class="am-select wan-select">
+                <option value="lossless">最高无损直出（FLAC / iOS 自动 ALAC）</option>
+                <option value="mp3">极高 320kbps MP3</option>
+                <option value="smooth">流畅 192kbps 省流</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="wan-off-box" class="wan-hero-card">
+            <div class="qr-step-title" data-i18n="share.wanOffTitle">跨 Wi-Fi 加密 HTTPS 分享</div>
+            <p class="modal-desc" data-i18n="share.wanOffDesc">一键开启免费 Cloudflare HTTPS 加密隧道，生成带独立只读口令的公网二维码，可随时换新口令或关闭撤销。</p>
+            <div style="margin-top:6px;">
+              <button class="am-btn-red" id="btn-tunnel-start" data-i18n="share.wanStart">开启外网扫码分享</button>
+            </div>
+          </div>
+
+          <div id="wan-on-box" hidden>
+            <div class="qr-connect-card">
+              <div class="qr-img-box">
+                <img id="wan-qr-img" src="" alt="外网扫码加入" />
+              </div>
+              <div class="qr-info-col">
+                <div class="qr-step-title" style="color:var(--success);" data-i18n="share.wanOnTitle">● 外网 HTTPS 共享已开启（访客只读）</div>
+                <div class="qr-step-desc" id="wan-status-desc">扫码即可安全进入访客只读空间。</div>
+                <div class="lan-box" style="margin-top:6px;">
+                  <code id="wan-share-url">生成中...</code>
+                  <button class="am-btn-red btn-xs" id="btn-copy-wan" data-i18n="share.copyLink">复制链接</button>
+                </div>
+                <div class="wan-token-row">
+                  <span><span data-i18n="share.codeLabel">分享口令：</span><strong id="wan-token-text">—</strong></span>
+                  <div style="display:flex;gap:6px;">
+                    <button class="am-btn-glass btn-xs" id="btn-tunnel-rotate" data-i18n="share.rotateCode">换新口令</button>
+                    <button class="am-btn-glass btn-xs" id="btn-tunnel-stop" style="color:var(--danger);" data-i18n="share.wanStop">关闭并撤销</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-block">
+          <div class="block-label">本机 / 局域网在线音质策略</div>
+          <select id="stream-quality" class="am-select">
+            <option value="auto">最高无损直出（电脑/安卓推原生 FLAC，iPad/iPhone 自动转无损 ALAC）</option>
+            <option value="mp3">极高 320kbps MP3</option>
+            <option value="smooth">流畅 192kbps 省流模式</option>
+          </select>
+        </div>
+        <div class="modal-block" style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="modal-desc" style="margin:0;">关闭后台音乐服务（将同时断开外网与平板连接）</span>
+          <button class="am-btn-glass btn-xs" id="btn-shutdown-server">彻底退出后台</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 7：安全删除本地文件确认弹窗（支持单曲与批量、回收站检测、文件清单展开与二次确认） -->
+  <div class="am-modal-bg" id="modal-delete" hidden>
+    <div class="am-modal" style="max-width:510px;">
+      <div class="am-modal-head">
+        <h3 id="delete-modal-title" data-i18n="del.modalTitle">删除本地原始文件</h3>
+        <button class="icon-close" data-close="modal-delete" aria-label="关闭" data-i18n-aria="app.close">✕</button>
+      </div>
+      <div class="am-modal-body">
+        <div class="delete-summary-grid">
+          <div class="delete-stat-card">
+            <div class="delete-stat-label" data-i18n="del.statCount">选中歌曲数量</div>
+            <div class="delete-stat-val" id="del-stat-count">0 首</div>
+          </div>
+          <div class="delete-stat-card">
+            <div class="delete-stat-label" data-i18n="del.statSize">合计文件容量</div>
+            <div class="delete-stat-val" id="del-stat-size">0 MB</div>
+          </div>
+          <div class="delete-stat-card">
+            <div class="delete-stat-label" data-i18n="del.statSource">文件来源</div>
+            <div class="delete-stat-val" id="del-stat-source">—</div>
+          </div>
+          <div class="delete-stat-card">
+            <div class="delete-stat-label" data-i18n="del.statRecovery">删除后能否恢复</div>
+            <div class="delete-stat-val" id="del-stat-recovery">—</div>
+          </div>
+        </div>
+        <div id="delete-alerts-box"></div>
+        <details class="delete-details">
+          <summary id="delete-details-summary" data-i18n="del.detailsSummary">查看将要删除的文件清单详情</summary>
+          <div class="delete-file-list" id="delete-file-list"></div>
+        </details>
+        <label class="delete-confirm-check" id="delete-extra-confirm-wrap" hidden>
+          <input type="checkbox" id="delete-extra-confirm-chk" />
+          <span id="delete-extra-confirm-text">我已确认删除上述文件</span>
+        </label>
+        <div class="modal-foot">
+          <button class="am-btn-glass" data-close="modal-delete" data-i18n="common.cancel">取消</button>
+          <button class="am-btn-danger" id="btn-confirm-delete">移入回收站</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 8：通用液态毛玻璃输入 / 确认弹窗（彻底取代丑陋的原生 prompt/confirm） -->
+  <div class="am-modal-bg" id="modal-dialog" hidden>
+    <div class="am-modal" style="max-width:420px;">
+      <div class="am-modal-head">
+        <h3 id="dialog-title">提示</h3>
+        <button class="icon-close" id="btn-dialog-close">✕</button>
+      </div>
+      <div class="am-modal-body">
+        <p class="modal-desc" id="dialog-desc" hidden></p>
+        <input type="text" id="dialog-input" class="dialog-input" autocomplete="off" hidden />
+        <div class="modal-foot">
+          <button class="am-btn-glass" id="btn-dialog-cancel">取消</button>
+          <button class="am-btn-red" id="btn-dialog-ok">确定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 9：独立设置中心（桌面分类分栏 / 手机全屏分级） -->
+  <div class="am-modal-bg" id="modal-settings" hidden>
+    <div class="am-modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+      <div class="am-modal-head settings-head">
+        <div class="settings-head-left">
+          <button class="am-btn-glass btn-xs" id="btn-settings-mobile-back" hidden data-i18n="settings.back">返回</button>
+          <h3 id="settings-modal-title" data-i18n="settings.title">设置中心</h3>
+        </div>
+        <button class="icon-close" data-close="modal-settings" aria-label="关闭" data-i18n-aria="app.close">✕</button>
+      </div>
+      <div class="settings-shell" id="settings-shell">
+        <nav class="settings-nav" id="settings-nav" aria-label="设置分类"></nav>
+        <div class="settings-content" id="settings-content"></div>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" id="hidden-file-input" accept=".flac,.mp3,.m4a,.wav,.ogg,.opus,.aac" multiple hidden />
+  <input type="file" id="guest-local-input" accept="audio/*,.flac,.mp3,.m4a,.wav,.ogg,.opus,.aac" multiple hidden />
+  <div class="am-toast" id="toast"></div>
+  <audio id="audio-el" preload="metadata"></audio>
+  <script src="/locales/zh-CN.js?v=300"></script>
+  <script src="/locales/en.js?v=300"></script>
+  <script src="/locales/ja.js?v=300"></script>
+  <script src="/locales/zh-TW.js?v=300"></script>
+  <script src="/i18n.js?v=300"></script>
+  <script src="/motion.js?v=300"></script>
+  <script src="/selection.js?v=300"></script>
+  <script src="/share.js?v=300"></script>
+  <script src="/settings.js?v=300"></script>
+  <script src="/app.js?v=300"></script>
+</body>
+</html>

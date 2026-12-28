@@ -1,0 +1,17 @@
+{
+  "name": "LiquidMusic",
+  "short_name": "LiquidMusic",
+  "description": "跨平台轻量化私人无损音乐空间",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f7fb",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

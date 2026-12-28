@@ -1,0 +1,41 @@
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# 个人曲库数据、缓存、数据库、配置与登录凭证（绝对不要提交到公开仓库！）
+我的音乐库/*
+!我的音乐库/.gitkeep
+data/*
+_web_cache/
+**/_web_cache/
+*cookies*.txt
+*.db
+*.sqlite*
+config.json
+user_data.json
+*.log
+
+# 按需下载的本地可执行文件与大模型（保持仓库极致轻量）
+**/bin/
+bin/
+models/
+model/
+cloudflared*
+BBDown*
+ffmpeg*
+ffprobe*
+
+# 构建与发布产物
+dist/
+release/
+*.zip
+*.sha256
+
+# 系统与编辑器杂项
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

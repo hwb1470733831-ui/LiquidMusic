@@ -1,0 +1,56 @@
+name: LiquidMusic CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install core Python dependencies
+        run: python -m pip install -r "程序文件（勿动）/requirements.txt"
+
+      - name: Python syntax check
+        shell: python
+        run: |
+          import pathlib, py_compile
+          root = pathlib.Path("程序文件（勿动）")
+          files = [root / "app.py"] + sorted((root / "core").glob("*.py")) + sorted((root / "tests").glob("*.py"))
+          for f in files:
+              py_compile.compile(str(f), doraise=True)
+          print(f"Compiled {len(files)} Python files cleanly.")
+
+      - name: Frontend JS syntax check
+        shell: python
+        run: |
+          import pathlib, subprocess
+          root = pathlib.Path("程序文件（勿动）") / "web_ui"
+          files = sorted(root.glob("*.js")) + sorted((root / "locales").glob("*.js"))
+          for f in files:
+              subprocess.run(["node", "--check", str(f)], check=True)
+          print(f"Checked {len(files)} JavaScript files cleanly.")
+
+      - name: Run isolated backend security & deletion unit tests
+        run: python -m unittest discover -s "程序文件（勿动）/tests" -p "test_*.py" -v
