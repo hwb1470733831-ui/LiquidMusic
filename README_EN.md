@@ -6,7 +6,7 @@
 
 **A lightweight, refined, local-first lossless music player across desktop, tablet, and mobile.**
 
-[![Version](https://img.shields.io/badge/release-v3.0.0-111827?style=flat-square)](docs/RELEASE_NOTES_v3.0.0.md)
+[![Version](https://img.shields.io/badge/release-v3.0.1-111827?style=flat-square)](docs/RELEASE_NOTES_v3.0.1.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb?style=flat-square)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-0f766e?style=flat-square)](#run-from-source)
 [![Zero Framework](https://img.shields.io/badge/frontend-Vanilla%20HTML%2FCSS%2FJS-4f46e5?style=flat-square)](#architecture)
@@ -81,7 +81,7 @@
 
 ### Option 1: Windows Portable Package
 
-1. Download `LiquidMusic-v3.0.0-win.zip` from [GitHub Releases](../../releases) and extract it to any folder.
+1. Download `LiquidMusic-v3.0.1-win.zip` from [GitHub Releases](../../releases) and extract it to any folder.
 2. Drop your audio files into `我的音乐库/` (or link existing music folders inside the app).
 3. Double-click **`双击启动音乐.bat`**. On first run it automatically initializes a local Python `.venv` and opens LiquidMusic in a dedicated window.
 
@@ -104,10 +104,12 @@ Environment variables:
 
 ---
 
-## Security & Privacy Model
+## Security & Sharing Notice
 
-- **Host Admin vs. Share Guest**: Only trusted loopback requests (`127.0.0.1` / `::1`) without forwarding headers or share cookies receive `admin` privileges. All LAN QR and cross-network share guests are strictly read-only on both frontend and backend. See [SECURITY.md](SECURITY.md) for details.
-- **Revocable Sharing**: Share links carry rotatable tokens with configurable expiration (1h / 24h / 7d / persistent) and instant one-click revocation.
+> **Please Share Carefully**: By default, devices that authenticate with your QR code / share token receive full library collaboration features (including search, favorites, playlists, lyrics editing, and recycle-bin deletion) so you and trusted family/friends can use LiquidMusic seamlessly on phones and tablets. **Never post your share link or QR code publicly.** If sharing with untrusted guests, enable **"Read-Only Protection Mode"** in the Share modal or revoke/rotate your token at any time.
+
+- **Token-Gated Access**: Unauthenticated external requests are blocked (`403`). Share links support expiration (`1h` / `24h` / `7d` / persistent), one-click token rotation, and instant revocation.
+- **Optional Read-Only Mode**: Enabling Read-Only Protection restricts guests to browse/search/play/lyrics/local queue and blocks all write/delete/host-settings APIs (`403 PERMISSION_DENIED`).
 - **No Credential Scraping**: Browser cookie extraction is disabled by default (`BROWSERS_FOR_COOKIES = []`) and TLS verification is enforced (`ALLOW_INSECURE_TLS = False`).
 - **Sanitized Config Export**: Exporting user preferences strips share tokens, secrets, and local host paths.
 

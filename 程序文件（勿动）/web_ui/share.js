@@ -44,8 +44,9 @@
 
     const badge = $('lan-share-status-badge');
     if (badge) {
+      const ro = Boolean(status.share_readonly);
       badge.textContent = enabled
-        ? t('share.lanActive', '● 局域网访客分享已开启（只读权限隔离）')
+        ? (ro ? '● 局域网分享已开启（仅听歌只读保护）' : '● 局域网分享已开启（完整使用权限 · 请谨慎分享）')
         : t('share.lanRevoked', '○ 局域网分享已撤销（旧二维码已失效）');
       badge.style.color = enabled ? 'var(--success)' : 'var(--text-3)';
     }
@@ -56,6 +57,11 @@
     const ttlSel = $('lan-ttl-select');
     if (ttlSel && status.lan_ttl_hours !== undefined) {
       ttlSel.value = String(status.lan_ttl_hours);
+    }
+
+    const roChk = $('share-readonly-chk');
+    if (roChk && status.share_readonly !== undefined) {
+      roChk.checked = Boolean(status.share_readonly);
     }
 
     const dlChk = $('share-allow-download-chk');
@@ -197,6 +203,14 @@
     );
     on('lan-ttl-select', 'change', (e) =>
       updateLanConfig({ lan_ttl_hours: Number(e.target.value || 0) }, t('share.ttlSaved', '分享有效期已更新'))
+    );
+    on('share-readonly-chk', 'change', (e) =>
+      updateLanConfig(
+        { share_readonly: e.target.checked },
+        e.target.checked
+          ? '已开启仅听歌只读保护（访客不可删歌或改曲库）'
+          : '已开放完整分享权限（请仅分享给可信任设备与亲友）'
+      )
     );
     on('share-allow-download-chk', 'change', (e) =>
       updateLanConfig(

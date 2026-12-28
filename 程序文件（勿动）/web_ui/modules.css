@@ -226,18 +226,23 @@ body.selection-mode .showcase-inner {
 /* ---------- 独立悬浮批量操作栏（绝不遮挡底栏播放器与最后一首歌） ---------- */
 .batch-bar-wrap {
   position: fixed;
-  left: calc(var(--sidebar-w) + 38px);
+  left: 28px;
   right: 28px;
   bottom: var(--batch-bar-offset);
   z-index: 46;
   display: flex;
   justify-content: center;
   pointer-events: none;
-  transition: left var(--dur-sidebar) var(--ease-standard), opacity var(--dur-fast) ease, transform var(--dur-panel) var(--ease-standard);
+  transform: translate3d(calc(var(--sidebar-w) / 2 + 8px), 0, 0);
+  will-change: transform;
+  transition: transform 0.28s var(--ease-standard), opacity var(--dur-fast) ease;
 }
 body.sidebar-collapsed .batch-bar-wrap,
 body.showcase-open .batch-bar-wrap {
-  left: 28px;
+  transform: translate3d(0, 0, 0);
+}
+@media (max-width: 760px) {
+  .batch-bar-wrap { transform: none !important; }
 }
 .batch-bar-wrap[hidden] { display: none; }
 .batch-bar {
@@ -248,8 +253,8 @@ body.showcase-open .batch-bar-wrap {
   border: 1px solid var(--select-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--pop-shadow);
-  backdrop-filter: saturate(190%) blur(20px);
-  -webkit-backdrop-filter: saturate(190%) blur(20px);
+  backdrop-filter: saturate(155%) blur(14px);
+  -webkit-backdrop-filter: saturate(155%) blur(14px);
   padding: 8px 12px;
   display: flex;
   align-items: center;

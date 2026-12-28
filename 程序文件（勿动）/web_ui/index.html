@@ -8,9 +8,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="LiquidMusic" />
   <title>LiquidMusic</title>
-  <link rel="icon" type="image/svg+xml" href="/icon.svg?v=300" />
-  <link rel="apple-touch-icon" href="/icon.svg?v=300" />
-  <link rel="manifest" href="/manifest.json?v=300" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg?v=303" />
+  <link rel="apple-touch-icon" href="/icon.svg?v=303" />
+  <link rel="manifest" href="/manifest.json?v=303" />
   <script>
     (function(){
       try {
@@ -31,9 +31,9 @@
       } catch(e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/tokens.css?v=300" />
-  <link rel="stylesheet" href="/app.css?v=300" />
-  <link rel="stylesheet" href="/modules.css?v=300" />
+  <link rel="stylesheet" href="/tokens.css?v=303" />
+  <link rel="stylesheet" href="/app.css?v=303" />
+  <link rel="stylesheet" href="/modules.css?v=303" />
 </head>
 <body>
   <!-- 极淡氛围背景光（随当前封面柔和染色） -->
@@ -44,7 +44,7 @@
 
     <!-- 侧栏收起后左上角悬浮琉璃 Logo（点击随时展开侧栏） -->
     <button class="floating-brand-btn" id="btn-sidebar-expand" title="展开左侧栏" data-i18n-title="app.expandMenu">
-      <img src="/icon.svg?v=300" alt="LiquidMusic" />
+      <img src="/icon.svg?v=303" alt="LiquidMusic" />
       <span class="floating-brand-tip" data-i18n="app.expandMenu">展开菜单</span>
     </button>
 
@@ -52,7 +52,7 @@
     <aside class="glass-sidebar" id="am-sidebar">
       <div class="sidebar-brand">
         <button class="brand-toggle-btn" id="btn-sidebar-collapse" title="点击收起左侧栏，沉浸满屏欣赏琉璃唱片架" data-i18n-title="app.collapseSidebar">
-          <img src="/icon.svg?v=300" alt="LiquidMusic" />
+          <img src="/icon.svg?v=303" alt="LiquidMusic" />
           <div class="brand-meta">
             <span class="brand-name">LiquidMusic</span>
             <span class="brand-tag" hidden data-i18n="app.guest">访客</span>
@@ -429,7 +429,7 @@
         <div class="dock-mini-progress" aria-hidden="true"><div class="dock-mini-progress-fill" id="dock-mini-fill"></div></div>
         <div class="dock-left" id="dock-open-immersive" title="点击展开沉浸歌词与全屏视图（手机可左右滑动切歌）">
           <div class="dock-cover-box paused" id="dock-cover">
-            <img class="dock-idle-brand" src="/icon.svg?v=300" alt="LiquidMusic" />
+            <img class="dock-idle-brand" src="/icon.svg?v=303" alt="LiquidMusic" />
           </div>
           <div class="dock-meta">
             <div class="dock-title-row">
@@ -769,8 +769,9 @@
       </div>
 
       <div class="smart-body">
-        <!-- 截图识字预览 + 可点选短语标签 -->
+        <!-- 截图识字预览 + 可点选短语标签（右上角可一键清除截图） -->
         <div id="smart-ocr-bar" class="smart-ocr-bar" hidden>
+          <button type="button" class="smart-ocr-close" id="btn-clear-ocr" title="清除已粘贴的截图" aria-label="清除截图">✕</button>
           <img id="smart-ocr-thumb" class="smart-ocr-thumb" alt="截图预览" />
           <div class="smart-ocr-right">
             <div class="smart-ocr-label" id="smart-ocr-label">已识别图片文字（点任意词可切换搜歌）</div>
@@ -920,12 +921,16 @@
         <div class="wan-settings-card" style="margin-bottom:12px;">
           <div class="wan-setting-row">
             <div>
-              <div class="wan-setting-label" data-i18n="share.permTitle">分享访客权限隔离（局域网 / 二维码 / 跨网统一生效）</div>
-              <div class="wan-setting-hint" data-i18n="share.permDesc">访客仅允许浏览、搜索、播放、查看封面与歌词、使用个人临时待播队列；严禁删除歌曲、修改歌单/收藏/元数据、操作主机目录或修改主机设置。</div>
+              <div class="wan-setting-label">分享权限与安全提示</div>
+              <div class="wan-setting-hint">默认开放完整使用权限（支持搜索识曲、收藏、歌单、编辑信息/歌词及删歌管理），方便手机/平板与可信任亲友完整使用。<strong>请谨慎分享二维码与链接，切勿随意公开发布</strong>；如需分享给陌生人，可开启下方只读模式或随时撤销口令。</div>
             </div>
           </div>
+          <label class="set-switch-row" style="padding:6px 0 2px;">
+            <span>仅听歌（只读保护模式：开启后禁止访客删歌、编辑、扫盘及修改主机设置）</span>
+            <input type="checkbox" class="set-switch-input" id="share-readonly-chk" />
+          </label>
           <label class="set-switch-row" style="padding:4px 0 0;">
-            <span data-i18n="share.allowDownload">允许分享访客下载授权范围内的音频文件</span>
+            <span data-i18n="share.allowDownload">允许分享设备下载音频文件</span>
             <input type="checkbox" class="set-switch-input" id="share-allow-download-chk" checked />
           </label>
         </div>
@@ -1103,15 +1108,15 @@
   <input type="file" id="guest-local-input" accept="audio/*,.flac,.mp3,.m4a,.wav,.ogg,.opus,.aac" multiple hidden />
   <div class="am-toast" id="toast"></div>
   <audio id="audio-el" preload="metadata"></audio>
-  <script src="/locales/zh-CN.js?v=300"></script>
-  <script src="/locales/en.js?v=300"></script>
-  <script src="/locales/ja.js?v=300"></script>
-  <script src="/locales/zh-TW.js?v=300"></script>
-  <script src="/i18n.js?v=300"></script>
-  <script src="/motion.js?v=300"></script>
-  <script src="/selection.js?v=300"></script>
-  <script src="/share.js?v=300"></script>
-  <script src="/settings.js?v=300"></script>
-  <script src="/app.js?v=300"></script>
+  <script src="/locales/zh-CN.js?v=303"></script>
+  <script src="/locales/en.js?v=303"></script>
+  <script src="/locales/ja.js?v=303"></script>
+  <script src="/locales/zh-TW.js?v=303"></script>
+  <script src="/i18n.js?v=303"></script>
+  <script src="/motion.js?v=303"></script>
+  <script src="/selection.js?v=303"></script>
+  <script src="/share.js?v=303"></script>
+  <script src="/settings.js?v=303"></script>
+  <script src="/app.js?v=303"></script>
 </body>
 </html>

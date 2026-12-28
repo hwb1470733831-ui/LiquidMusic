@@ -2,6 +2,21 @@
 
 All notable changes to **LiquidMusic** are documented in this file.
 
+## [v3.0.1] — 2026-12-29
+
+### Performance & UX Improvements
+- **Zero-Reflow Desktop Sidebar & 3D Shelf Optimization**: Rebuilt desktop sidebar collapse/expand and floating dock/batch bar alignment using pure GPU `translate3d` transforms (constant sidebar width with zero text squeezing and constant shelf container width with zero 3D jewel-case recalculation). Removed expensive fullscreen `mask-image` on the 3D stage, tuned desktop `backdrop-filter` blur radius to `14px`, hid far off-screen cards with `display: none`, and upgraded shelf scrolling to framerate-independent exponential damping with DOM dirty checks.
+- **Smart Search OCR & Extraction UX**:
+  - Added a top-right `✕` clear button on the pasted-screenshot OCR card (`#smart-ocr-bar`) to dismiss screenshots and reset file input cleanly.
+  - Replaced the single shared extraction timer with per-task polling so concurrent `+ 获取` requests never overwrite each other, with timeout and disconnect fallbacks.
+  - Candidate buttons now reliably transition to green `✓ 获取完毕` (click again to play immediately) or red `获取失败 · 重试` with inline failure reasons instead of getting stuck in `获取中...`.
+  - Newly fetched tracks automatically add to the active playlist (or auto-create/add to the `最近获取` playlist when triggered outside a playlist view).
+
+### Sharing & Stability Fixes
+- **Open Trusted Sharing + Optional Read-Only Protection**: Devices authenticated via QR code / share token now default to full collaboration features (search, favorites, playlists, lyrics editing, recycle-bin deletion; remote `/api/shutdown` remains host-only), paired with clear "share carefully" warnings and a one-click **"Read-Only Protection Mode"** toggle in the Share modal.
+- **Automatic Stale Background Server Upgrade**: `app.py` now checks the running background server version on launch and gracefully shuts down older versions before starting the new server, preventing frontend/backend mismatch (`404 未知接口`) during upgrades.
+- **Deletion & HTTP Polish**: Expanded safe exclusive-archive directory cleanup whitelist (including sibling cover images and OS thumbnail metadata), drained rejected POST request bodies before closing sockets on Windows, and added multi-resolution `web_ui/app.ico` for Windows desktop shortcuts.
+
 ## [v3.0.0] — 2026-12-28 (Open-Source Release)
 
 ### Highlights

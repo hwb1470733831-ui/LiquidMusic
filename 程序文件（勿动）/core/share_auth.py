@@ -39,6 +39,7 @@ _SHARE_STATE: dict = {
     "lan_ttl_hours": 24,
     "lan_revoked": False,
     "share_allow_download": True,
+    "share_readonly": False,
     # 跨网免费 HTTPS 隧道状态
     "tunnel_proc": None,
     "public_url": "",
@@ -93,6 +94,7 @@ def init_share_state() -> None:
         ttl = int(cfg.get("lan_share_ttl_hours", 24) or 0)
         _SHARE_STATE["lan_ttl_hours"] = max(0, ttl)
         _SHARE_STATE["share_allow_download"] = bool(cfg.get("share_allow_download", True))
+        _SHARE_STATE["share_readonly"] = bool(cfg.get("share_readonly", False))
         if _SHARE_STATE["lan_enabled"]:
             _SHARE_STATE["lan_token"] = secrets.token_hex(6)
             _SHARE_STATE["lan_revoked"] = False
@@ -162,6 +164,7 @@ def _active_tokens_snapshot() -> dict:
             "wan_token": wan_tok,
             "wan_expires_at": wan_exp,
             "allow_download": bool(_SHARE_STATE["share_allow_download"]),
+            "share_readonly": bool(_SHARE_STATE.get("share_readonly", False)),
         }
 
 
@@ -176,6 +179,7 @@ def update_share_settings(
     lan_enabled: bool | None = None,
     lan_ttl_hours: int | None = None,
     allow_download: bool | None = None,
+    share_readonly: bool | None = None,
     wan_quality: str | None = None,
     action: str = "",
 ) -> dict:
@@ -190,6 +194,9 @@ def update_share_settings(
         if allow_download is not None:
             _SHARE_STATE["share_allow_download"] = bool(allow_download)
             cfg["share_allow_download"] = bool(allow_download)
+        if share_readonly is not None:
+            _SHARE_STATE["share_readonly"] = bool(share_readonly)
+            cfg["share_readonly"] = bool(share_readonly)
         if wan_quality in ("lossless", "mp3", "smooth"):
             cfg["wan_quality"] = wan_quality
 
@@ -320,6 +327,7 @@ def share_status_dict(lan_urls: list[str] | None = None) -> dict:
             "lan_expires_at": lan_exp,
             "lan_share_urls": share_urls,
             "allow_download": bool(_SHARE_STATE["share_allow_download"]),
+            "share_readonly": bool(_SHARE_STATE.get("share_readonly", False)),
             "wan_quality": get_wan_quality(),
             "tunnel": tun,
         }
@@ -473,7 +481,19 @@ def authorize_request(handler, method: str, path: str, qs: dict) -> dict:
             _send_share_gate_html(handler, bad_token=False)
         return {"allowed": False, "role": "guest", "scope": scope, "allow_download": False, "responded": True}
 
-    # 3. 访客已通过令牌校验：严格执行只读权限白名单（局域网/二维码/跨网完全一致）
+    # 3. 已通过有效口令校验：根据管理员配置的分享模式决定权限
+    # 默认 share_readonly=False（完整协作开放模式，方便手机/平板与可信任亲友完整使用全部功能；
+    # 仅限制远程直接关闭电脑后台服务 /api/shutdown）；开启 share_readonly=True 时切回严格只读保护。
+    if not snap["share_readonly"]:
+        if path == "/api/shutdown":
+            handler._send_error_json(403, "仅允许在电脑本机关闭后台音乐服务", error_code="PERMISSION_DENIED")
+            return {"allowed": False, "role": "member", "scope": scope, "allow_download": True, "responded": True}
+        if path.startswith("/api/download/") and not snap["allow_download"]:
+            handler._send_error_json(403, "管理员未开放分享下载权限", error_code="PERMISSION_DENIED")
+            return {"allowed": False, "role": "member", "scope": scope, "allow_download": False, "responded": True}
+        return {"allowed": True, "role": "member", "scope": scope, "allow_download": snap["allow_download"], "responded": False}
+
+    # 只读保护模式（share_readonly=True）：严格限制在只读白名单
     if method in ("GET", "HEAD"):
         if path in GUEST_STATIC_EXACT or path in GUEST_API_GET_EXACT or path.startswith(GUEST_API_GET_PREFIXES):
             return {"allowed": True, "role": "guest", "scope": scope, "allow_download": snap["allow_download"], "responded": False}
@@ -483,10 +503,9 @@ def authorize_request(handler, method: str, path: str, qs: dict) -> dict:
             handler._send_error_json(403, "管理员未开放访客下载权限", error_code="PERMISSION_DENIED")
             return {"allowed": False, "role": "guest", "scope": scope, "allow_download": False, "responded": True}
 
-    # 访客严禁任何 POST/PUT/DELETE 及未授权 GET（严禁删歌、改歌单/收藏、改元数据、扫盘、改设置、清缓存等）
     handler._send_error_json(
         403,
-        "当前为分享访客模式，仅支持浏览、搜索、播放、查看歌词与个人临时队列，无权修改或删除主机曲库",
+        "管理员当前已开启「仅听歌只读保护」，无权修改或删除主机曲库",
         error_code="PERMISSION_DENIED",
     )
     return {"allowed": False, "role": "guest", "scope": scope, "allow_download": snap["allow_download"], "responded": True}

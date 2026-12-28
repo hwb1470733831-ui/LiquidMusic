@@ -67,7 +67,7 @@ except Exception:
 BBDOWN_SELECT_PAGE = "1"
 TITLE_TIMEOUT = 120
 DOWNLOAD_TIMEOUT = 1800
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 # =================================================
 
 _LOG_TLS = threading.local()

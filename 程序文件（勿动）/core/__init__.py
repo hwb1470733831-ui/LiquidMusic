@@ -4,5 +4,5 @@ import sys as _sys
 
 _sys.dont_write_bytecode = True
 
-__version__ = "3.0.0"
+__version__ = "3.0.1"
 

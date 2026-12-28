@@ -247,7 +247,22 @@ class LiquidMusicV3CoreTests(unittest.TestCase):
             cookie_val = set_cookie.split(";", 1)[0]
             guest_headers = {"Cookie": cookie_val}
 
-            # 3) 访客权限声明验证
+            # 3) 默认完整协作模式（share_readonly=False）：口令验证通过后开放日常曲库与歌单管理，仅禁远程关机
+            st_info_full, g_info_full, _ = self._req("GET", "/api/info", headers=guest_headers)
+            self.assertEqual(st_info_full, 200)
+            self.assertEqual(g_info_full["role"], "member")
+            self.assertFalse(g_info_full["guest_mode"])
+            self.assertTrue(g_info_full["permissions"]["delete"])
+            st_pl_ok, _, _ = self._req("POST", "/api/playlists", {"name": "SharedCollabPl"}, headers=guest_headers)
+            self.assertEqual(st_pl_ok, 200)
+            st_shut_no, _, _ = self._req("POST", "/api/shutdown", {}, headers=guest_headers)
+            self.assertEqual(st_shut_no, 403)
+
+        # 3b) 管理员开启「仅听歌只读保护模式」后，立即严格切回只读隔离
+        st_ro_on, _, _ = self._req("POST", "/api/share/lan/config", {"share_readonly": True})
+        self.assertEqual(st_ro_on, 200)
+
+        with mock.patch.object(share_auth, "is_loopback_ip", return_value=False):
             st_info, g_info, _ = self._req("GET", "/api/info", headers=guest_headers)
             self.assertEqual(st_info, 200)
             self.assertEqual(g_info["role"], "guest")
@@ -402,6 +417,51 @@ class LiquidMusicV3CoreTests(unittest.TestCase):
             ok_real, code_real, _ = library_ops.move_to_recycle_bin(locked_path)
             self.assertTrue(ok_real, f"Windows 回收站移入失败: {code_real}")
             self.assertFalse(locked_path.exists())
+
+    def test_10_extract_auto_playlist_and_error_reporting(self):
+        """验证获取成功后自动加入「最近获取」歌单，失败时准确返回错误原因不卡死。"""
+        import time as _t
+
+        new_wav = self.lib_dir / "ArtistNew - Fresh Extract.wav"
+
+        def _mock_ok(model, raw_text, log_fn=None, skip_transcribe=True, return_details=True, all_pages=False, override_meta=None):
+            _make_wav(new_wav, 520.0)
+            return [{"ok": True, "audio_path": str(new_wav)}]
+
+        with mock.patch.object(extractor, "process_url", side_effect=_mock_ok):
+            st, res, _ = self._req("POST", "/api/extract", {"text": "https://example.com/ok"})
+            self.assertEqual(st, 202)
+            tid = res["task"]["id"]
+            task = None
+            for _ in range(30):
+                _, task, _ = self._req("GET", f"/api/tasks/{tid}")
+                if task["status"] != "running":
+                    break
+                _t.sleep(0.05)
+            self.assertEqual(task["status"], "done")
+            self.assertEqual(task["playlist_name"], "最近获取")
+            self.assertTrue(len(task["added_track_ids"]) >= 1)
+
+            _, lib, _ = self._req("GET", "/api/library?force=1")
+            pl = next((p for p in lib["playlists"] if p["name"] == "最近获取"), None)
+            self.assertIsNotNone(pl)
+            self.assertIn(task["added_track_ids"][0], pl["track_ids"])
+
+        def _mock_fail(model, raw_text, **kwargs):
+            return [{"ok": False, "error": "模拟音源不可用"}]
+
+        with mock.patch.object(extractor, "process_url", side_effect=_mock_fail):
+            st2, res2, _ = self._req("POST", "/api/extract", {"text": "https://example.com/fail"})
+            self.assertEqual(st2, 202)
+            tid2 = res2["task"]["id"]
+            task2 = None
+            for _ in range(30):
+                _, task2, _ = self._req("GET", f"/api/tasks/{tid2}")
+                if task2["status"] != "running":
+                    break
+                _t.sleep(0.05)
+            self.assertEqual(task2["status"], "error")
+            self.assertIn("模拟音源不可用", task2["error"])
 
 
 if __name__ == "__main__":

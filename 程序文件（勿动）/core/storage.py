@@ -148,6 +148,7 @@ def load_config() -> dict:
                     data.setdefault("lan_share_enabled", True)
                     data.setdefault("lan_share_ttl_hours", 24)
                     data.setdefault("share_allow_download", True)
+                    data.setdefault("share_readonly", False)
                     return data
         except Exception:
             pass
@@ -158,6 +159,7 @@ def load_config() -> dict:
             "lan_share_enabled": True,
             "lan_share_ttl_hours": 24,
             "share_allow_download": True,
+            "share_readonly": False,
         }
 
 

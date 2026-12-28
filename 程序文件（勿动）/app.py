@@ -8,6 +8,7 @@ LiquidMusic 统一入口：
   python app.py --port=8765
 """
 
+import json
 import os
 import platform
 import subprocess
@@ -26,19 +27,52 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core import __version__ as APP_VERSION  # noqa: E402
 from core.paths import CACHE_DIR, DEFAULT_PORT  # noqa: E402
 
 CREATE_NO_WINDOW = (0x08000000 | 0x00000200) if os.name == "nt" else 0  # NO_WINDOW | NEW_PROCESS_GROUP
 
 
-def _find_running_port(start_port: int) -> int | None:
+def _probe_port_info(port: int) -> dict | None:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/info", timeout=0.5) as r:
+            if r.status == 200:
+                data = json.loads(r.read().decode("utf-8", "ignore"))
+                if isinstance(data, dict):
+                    return data
+    except Exception:
+        return None
+    return None
+
+
+def _shutdown_port(port: int) -> None:
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/shutdown",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=1.5).read()
+    except Exception:
+        pass
+    for _ in range(25):
+        if _probe_port_info(port) is None:
+            return
+        time.sleep(0.12)
+
+
+def _find_running_port(start_port: int, allow_upgrade: bool = False) -> int | None:
     for port in range(start_port, start_port + 10):
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/info", timeout=0.4) as r:
-                if r.status == 200:
-                    return port
-        except Exception:
+        info = _probe_port_info(port)
+        if not info:
             continue
+        ver = str(info.get("version") or "").strip()
+        if allow_upgrade and ver != APP_VERSION:
+            # 检测到旧版本后台进程，自动优雅退出以便无缝升级到最新版本
+            _shutdown_port(port)
+            continue
+        return port
     return None
 
 
@@ -66,7 +100,7 @@ def _find_app_browser() -> str | None:
 
 
 def _launch_desktop_app(port: int) -> None:
-    running_port = _find_running_port(port)
+    running_port = _find_running_port(port, allow_upgrade=True)
     if running_port is None:
         py_dir = Path(sys.executable).parent
         pyw = py_dir / "pythonw.exe"

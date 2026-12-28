@@ -971,7 +971,39 @@ def _delete_track_and_local_files(track: dict, mode: str = "recycle", confirm_pe
     return res
 
 
-def _start_extract_task(raw_text: str, transcribe: bool, all_pages: bool = False, override_meta: dict | None = None) -> dict:
+def _append_tracks_to_playlist(track_ids: list[str], target_playlist_id: str = "") -> tuple[str, str]:
+    """将新获取的歌曲加入目标歌单；若未指定则自动加入/创建「最近获取」歌单。"""
+    clean_ids = [tid for tid in dict.fromkeys(track_ids) if tid]
+    if not clean_ids:
+        return "", ""
+    data = _storage.load_user_data()
+    playlists = data.get("playlists") or []
+    target_pl = None
+    if target_playlist_id:
+        target_pl = next((p for p in playlists if p.get("id") == target_playlist_id), None)
+    if target_pl is None:
+        target_pl = next((p for p in playlists if p.get("name") == "最近获取"), None)
+    if target_pl is None:
+        target_pl = {
+            "id": f"pl_{uuid.uuid4().hex[:8]}",
+            "name": "最近获取",
+            "track_ids": [],
+        }
+        playlists.insert(0, target_pl)
+    existing = [x for x in (target_pl.get("track_ids") or []) if x not in clean_ids]
+    target_pl["track_ids"] = clean_ids + existing
+    data["playlists"] = playlists
+    _storage.save_user_data(data)
+    return str(target_pl.get("id") or ""), str(target_pl.get("name") or "最近获取")
+
+
+def _start_extract_task(
+    raw_text: str,
+    transcribe: bool,
+    all_pages: bool = False,
+    override_meta: dict | None = None,
+    target_playlist_id: str = "",
+) -> dict:
     task_id = uuid.uuid4().hex[:10]
     task = {
         "id": task_id,
@@ -981,6 +1013,9 @@ def _start_extract_task(raw_text: str, transcribe: bool, all_pages: bool = False
         "created_at": datetime.now().strftime("%H:%M:%S"),
         "logs": [],
         "results": [],
+        "added_track_ids": [],
+        "playlist_id": "",
+        "playlist_name": "",
         "error": "",
     }
     with _TASKS_LOCK:
@@ -994,6 +1029,8 @@ def _start_extract_task(raw_text: str, transcribe: bool, all_pages: bool = False
 
     def _worker():
         try:
+            before_tracks, _, _ = scan_library(force=False)
+            before_ids = {t["id"] for t in before_tracks}
             model = None
             if transcribe:
                 with _WHISPER_LOCK:
@@ -1006,19 +1043,45 @@ def _start_extract_task(raw_text: str, transcribe: bool, all_pages: bool = False
                 return_details=True, all_pages=all_pages, override_meta=override_meta,
             )
             invalidate_scan_cache()
+            after_tracks, after_by_id, _ = scan_library(force=True)
+            added_ids: list[str] = []
+            for d in (details or []):
+                if not d.get("ok"):
+                    continue
+                for key in ("audio_path", "output_path", "file_path", "path"):
+                    cand = d.get(key)
+                    if cand:
+                        try:
+                            tid = _track_id_for_path(Path(cand))
+                            if tid in after_by_id and tid not in added_ids:
+                                added_ids.append(tid)
+                        except Exception:
+                            pass
+            for t in after_tracks:
+                if t["id"] not in before_ids and t["id"] not in added_ids:
+                    added_ids.append(t["id"])
+
+            pl_id, pl_name = "", ""
+            if added_ids:
+                pl_id, pl_name = _append_tracks_to_playlist(added_ids, target_playlist_id=target_playlist_id)
+                invalidate_scan_cache()
+
             with _TASKS_LOCK:
                 task["results"] = details
+                task["added_track_ids"] = added_ids
+                task["playlist_id"] = pl_id
+                task["playlist_name"] = pl_name
                 if details and all(d.get("ok") for d in details):
                     task["status"] = "done"
                 elif details and any(d.get("ok") for d in details):
                     task["status"] = "partial"
                 else:
                     task["status"] = "error"
-                    task["error"] = details[0].get("error", "提取失败") if details else "未检测到有效链接"
+                    task["error"] = details[0].get("error", "获取失败，请更换音源或稍后重试") if details else "未检测到有效音频来源"
         except Exception as e:
             with _TASKS_LOCK:
                 task["status"] = "error"
-                task["error"] = str(e)
+                task["error"] = str(e) or "获取过程发生异常"
                 task["logs"].append(f"[错误] {e}")
 
     threading.Thread(target=_worker, daemon=True).start()
@@ -1063,6 +1126,13 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                 pass
 
     def _send_error_json(self, status: int, message: str, error_code: str = "", error_params: dict | None = None):
+        if status in (400, 401, 403, 405) and self.command in ("POST", "PUT", "PATCH"):
+            try:
+                cl = int(self.headers.get("Content-Length") or "0")
+                if 0 < cl <= 65536:
+                    self.rfile.read(cl)
+            except Exception:
+                pass
         payload = {"ok": False, "error": message}
         if error_code:
             payload["error_code"] = error_code
@@ -1164,7 +1234,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
         auth = _share_auth.authorize_request(self, "GET", path, qs)
         if not auth["allowed"]:
             return
-        is_guest = auth["role"] != "admin"
+        is_guest = auth["role"] == "guest"
 
         if path == "/api/share/status":
             lan_ips = _devices.detect_lan_ips()
@@ -1257,17 +1327,17 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                 {
                     "name": "LiquidMusic",
                     "version": APP_VERSION,
-                    "role": "admin",
+                    "role": auth["role"],
                     "guest_mode": False,
-                    "share_scope": "local",
-                    "allow_download": True,
+                    "share_scope": auth["scope"],
+                    "allow_download": bool(auth["allow_download"]),
                     "permissions": {
                         "browse": True,
                         "search": True,
                         "play": True,
                         "lyrics": True,
                         "local_queue": True,
-                        "download": True,
+                        "download": bool(auth["allow_download"]),
                         "delete": True,
                         "edit_metadata": True,
                         "modify_playlists": True,
@@ -1642,6 +1712,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                 lan_enabled=payload.get("lan_enabled") if "lan_enabled" in payload else None,
                 lan_ttl_hours=payload.get("lan_ttl_hours") if "lan_ttl_hours" in payload else None,
                 allow_download=payload.get("allow_download") if "allow_download" in payload else None,
+                share_readonly=payload.get("share_readonly") if "share_readonly" in payload else None,
                 wan_quality=payload.get("wan_quality") if "wan_quality" in payload else None,
                 action=(payload.get("action") or "").strip(),
             )
@@ -2114,6 +2185,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                 transcribe=bool(payload.get("transcribe", False)),
                 all_pages=bool(payload.get("all_pages", False)),
                 override_meta=payload.get("override_meta") if isinstance(payload.get("override_meta"), dict) else None,
+                target_playlist_id=str(payload.get("target_playlist_id") or "").strip(),
             )
             self._send_json({"task": task}, status=202)
             return

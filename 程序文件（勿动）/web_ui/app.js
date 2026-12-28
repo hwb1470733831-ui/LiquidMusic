@@ -50,6 +50,7 @@
     editingCoverB64: '',
     usbExportTrackIds: [],
     extractPollTimer: null,
+    extractPollTimers: new Map(),
     lastDrivesSig: '',
     ocrInstalled: true,
     shazamInstalled: true,
@@ -291,9 +292,6 @@
     state.sidebarCollapsed = !!collapsed;
     localStorage.setItem('am_sidebar_collapsed', state.sidebarCollapsed ? '1' : '0');
     document.body.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
-    setTimeout(() => {
-      if (state.shelfCardEls.length) layoutVinylShelfFrame();
-    }, 380);
   }
 
   // ---------- 通用液态毛玻璃输入 / 确认弹窗（替代浏览器原生 prompt / confirm） ----------
@@ -705,8 +703,8 @@
       const info = await (await fetch('/api/info')).json();
       state.role = info.role || (info.guest_mode ? 'guest' : 'admin');
       state.shareScope = info.share_scope || (info.guest_mode ? 'lan' : 'local');
-      state.guestMode = !!info.guest_mode || state.role !== 'admin';
-      state.guestCanExtract = false;
+      state.guestMode = !!info.guest_mode || state.role === 'guest';
+      state.guestCanExtract = !state.guestMode;
       state.allowDownload = info.allow_download !== false;
       state.permissions = info.permissions || {};
       state.ocrInstalled = info.ocr_installed !== false;
@@ -1699,23 +1697,54 @@
         scale = 1.09;
       } else if (holding) scale *= .95;
       else if (state.shelfPressingIdx === k && k === 0) scale *= .98;
+      const hiddenFar = dist > 4.95;
+      if (hiddenFar) {
+        if (!el._hiddenFar) {
+          el._hiddenFar = true;
+          el.classList.add('is-hidden-far');
+        }
+        continue;
+      }
+      if (el._hiddenFar) {
+        el._hiddenFar = false;
+        el.classList.remove('is-hidden-far');
+      }
       el.style.transform = `translate3d(${x.toFixed(3)}%,${y.toFixed(3)}%,0) scale(${scale.toFixed(4)})`;
       el.lastElementChild.style.transform = `rotateX(${pitch.toFixed(2)}deg) rotateY(${yaw.toFixed(2)}deg)`;
-      el.firstElementChild.style.opacity = 1 - m;
-      el.style.opacity = (holding && !lifted ? .25 : 1) * Math.min(1, Math.max(0, (4.95-dist)*2));
-      el.style.zIndex = lifted ? 220 : 100 - Math.round(dist*15);
-      el.classList.toggle('is-focused', dist < .35);
-      el.classList.toggle('is-hidden-far', dist > 4.95);
+      const floorOp = (1 - m).toFixed(3);
+      if (el._floorOp !== floorOp) {
+        el._floorOp = floorOp;
+        el.firstElementChild.style.opacity = floorOp;
+      }
+      const cardOp = ((holding && !lifted ? .25 : 1) * Math.min(1, Math.max(0, (4.95 - dist) * 2))).toFixed(3);
+      if (el._cardOp !== cardOp) {
+        el._cardOp = cardOp;
+        el.style.opacity = cardOp;
+      }
+      const zIdx = lifted ? 220 : 100 - Math.round(dist * 15);
+      if (el._zIdx !== zIdx) {
+        el._zIdx = zIdx;
+        el.style.zIndex = zIdx;
+      }
+      const focused = dist < .35;
+      if (el._focused !== focused) {
+        el._focused = focused;
+        el.classList.toggle('is-focused', focused);
+      }
     }
     updateShelfCaption(wrapIdx(base, records.length));
   }
 
   function scheduleShelfTick() {
     if (state.shelfRaf) return;
-    const step = () => {
+    let lastTs = performance.now();
+    const step = (now) => {
+      const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
+      lastTs = now;
       const diff = state.shelfTarget - state.shelfFocus;
       const motion = LM.motion?.effectiveMotionLevel();
-      state.shelfFocus += diff * (motion === 'off' ? 1 : motion === 'lite' ? .28 : .16);
+      const alpha = motion === 'off' ? 1 : 1 - Math.exp(-(motion === 'lite' ? 18 : 11.5) * dt);
+      state.shelfFocus += diff * alpha;
       if (Math.abs(state.shelfTarget - state.shelfFocus) < 0.0018) state.shelfFocus = state.shelfTarget;
       layoutVinylShelfFrame();
       if (Math.abs(state.shelfTarget - state.shelfFocus) >= 0.0018) {
@@ -3243,26 +3272,109 @@
     }
   }
 
-  async function submitExtractTask(text, allPages = false, overrideMeta = null, labelHint = '') {
+  function clearSmartOcrBar() {
+    const bar = $('smart-ocr-bar');
+    if (bar) bar.hidden = true;
+    const thumb = $('smart-ocr-thumb');
+    if (thumb) thumb.removeAttribute('src');
+    const chips = $('smart-ocr-chips');
+    if (chips) chips.innerHTML = '';
+    const fileInp = $('smart-ocr-file');
+    if (fileInp) fileInp.value = '';
+    state.pendingOcrB64 = '';
+    hideOcrInstallCard();
+    const inp = $('smart-input');
+    if (inp) inp.focus();
+  }
+
+  function setCandidateBtnState(btn, kind, errMsg = '', doneTrackId = '') {
+    if (!btn || !btn.isConnected) return;
+    btn.classList.remove('cand-btn-done', 'cand-btn-err');
+    const item = btn.closest('.share-cand-item');
+    const oldHint = item && item.querySelector('.share-cand-err-hint');
+    if (oldHint) oldHint.remove();
+
+    if (kind === 'loading') {
+      btn.disabled = true;
+      btn.textContent = '获取中...';
+    } else if (kind === 'done') {
+      btn.disabled = false;
+      btn.classList.add('cand-btn-done');
+      btn.textContent = '✓ 获取完毕';
+      btn.title = doneTrackId ? '已自动加入歌单，点击立即播放' : '获取完毕';
+      if (doneTrackId) btn.dataset.doneTrackId = doneTrackId;
+    } else if (kind === 'error') {
+      btn.disabled = false;
+      btn.classList.add('cand-btn-err');
+      btn.textContent = '获取失败 · 重试';
+      if (item && errMsg) {
+        const info = item.querySelector('.share-cand-info');
+        if (info) {
+          const hint = document.createElement('div');
+          hint.className = 'share-cand-err-hint';
+          hint.textContent = `未获取成功：${errMsg}`;
+          info.appendChild(hint);
+        }
+      }
+    } else {
+      btn.disabled = false;
+      btn.textContent = '+ 获取';
+    }
+  }
+
+  async function submitExtractTask(text, allPages = false, overrideMeta = null, labelHint = '', sourceBtn = null) {
     $('smart-progress-bar').hidden = false;
     $('btn-play-new').hidden = true;
     const dot = $('smart-progress-dot');
     dot.className = 'progress-dot';
     $('smart-progress-text').textContent = labelHint ? `正在获取「${labelHint}」...` : '正在极速获取最高无损音频...';
     $('extract-log-pre').textContent = '';
+    if (sourceBtn) setCandidateBtnState(sourceBtn, 'loading');
+
+    const targetPlaylistId = state.view === 'playlist' && state.viewParam ? state.viewParam : '';
 
     try {
       const res = await fetch('/api/extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, transcribe: false, all_pages: allPages, override_meta: overrideMeta }),
+        body: JSON.stringify({
+          text,
+          transcribe: false,
+          all_pages: allPages,
+          override_meta: overrideMeta,
+          target_playlist_id: targetPlaylistId,
+        }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '提交失败');
-      clearInterval(state.extractPollTimer);
-      state.extractPollTimer = setInterval(async () => {
+      if (!res.ok || !data.task || !data.task.id) throw new Error(data.error || '提交获取任务失败');
+      const taskId = data.task.id;
+      const startedAt = Date.now();
+      let consecutiveErrors = 0;
+
+      const stopPoll = () => {
+        const tm = state.extractPollTimers.get(taskId);
+        if (tm) {
+          clearInterval(tm);
+          state.extractPollTimers.delete(taskId);
+        }
+      };
+
+      const timer = setInterval(async () => {
         try {
-          const task = await (await fetch(`/api/tasks/${data.task.id}`)).json();
+          // 超过 6 分钟兜底判定超时，防止极端断网时永远卡在「获取中...」
+          if (Date.now() - startedAt > 360000) {
+            stopPoll();
+            const timeoutMsg = '获取超时，请检查网络或更换音源重试';
+            dot.className = 'progress-dot err';
+            $('smart-progress-text').textContent = timeoutMsg;
+            setCandidateBtnState(sourceBtn, 'error', timeoutMsg);
+            toast(timeoutMsg);
+            return;
+          }
+          const resp = await fetch(`/api/tasks/${taskId}`);
+          if (!resp.ok) throw new Error(`任务查询失败 (${resp.status})`);
+          const task = await resp.json();
+          consecutiveErrors = 0;
           const pre = $('extract-log-pre');
           const logs = task.logs || [];
           pre.textContent = logs.join('\n');
@@ -3272,22 +3384,42 @@
             if (lastLine) $('smart-progress-text').textContent = lastLine.replace(/^\[[^\]]+\]\s*/, '');
             return;
           }
-          clearInterval(state.extractPollTimer);
+          stopPoll();
           if (task.status === 'done' || task.status === 'partial') {
+            const plName = task.playlist_name || '最近获取';
+            const firstNewId = (task.added_track_ids && task.added_track_ids[0]) || '';
             dot.className = 'progress-dot done';
-            $('smart-progress-text').textContent = '获取完成，已自动入库并匹配高清封面与歌词！';
+            $('smart-progress-text').textContent = `获取完毕，已入库并加入歌单「${plName}」！`;
             await loadLibrary(true, true);
             $('btn-play-new').hidden = false;
-            toast('新歌曲已入库');
+            setCandidateBtnState(sourceBtn, 'done', '', firstNewId);
+            toast(`获取完毕，已加入歌单「${plName}」`);
           } else {
+            const reason = task.error || '音源不可用或网络异常，请换一条候选重试';
             dot.className = 'progress-dot err';
-            $('smart-progress-text').textContent = `获取失败：${task.error || '点右侧「详情」查看原因'}`;
+            $('smart-progress-text').textContent = `未获取成功：${reason}`;
+            setCandidateBtnState(sourceBtn, 'error', reason);
+            toast(`未获取成功：${reason}`);
           }
-        } catch {}
+        } catch (pollErr) {
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= 5) {
+            stopPoll();
+            const reason = '与本地服务连接中断，未能确认获取结果';
+            dot.className = 'progress-dot err';
+            $('smart-progress-text').textContent = `未获取成功：${reason}`;
+            setCandidateBtnState(sourceBtn, 'error', reason);
+            toast(`未获取成功：${reason}`);
+          }
+        }
       }, 850);
+      state.extractPollTimers.set(taskId, timer);
     } catch (e) {
+      const reason = e.message || '提交任务失败';
       dot.className = 'progress-dot err';
-      $('smart-progress-text').textContent = `失败：${e.message}`;
+      $('smart-progress-text').textContent = `未获取成功：${reason}`;
+      setCandidateBtnState(sourceBtn, 'error', reason);
+      toast(`未获取成功：${reason}`);
     }
   }
 
@@ -4828,9 +4960,19 @@
       $('smart-multip-bar').hidden = true;
       submitExtractTask(state.pendingDirectText, true, null, '合集全部音轨');
     });
+    on('btn-clear-ocr', 'click', clearSmartOcrBar);
     $('smart-results').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-pick-cand]');
       if (!btn) return;
+      // 已经获取完毕的歌曲，再点直接播放
+      if (btn.dataset.doneTrackId) {
+        const doneTrack = state.allTracks.find((x) => x.id === btn.dataset.doneTrackId);
+        if (doneTrack) {
+          startPlaybackFromList([doneTrack, ...state.allTracks.filter((x) => x.id !== doneTrack.id)], 0);
+          toast(`正在播放：${doneTrack.title}`);
+          return;
+        }
+      }
       const url = btn.dataset.pickCand;
       const cTitle = btn.dataset.candTitle || '';
       const ov = state.parsedShareMeta && state.parsedShareMeta.title ? {
@@ -4838,9 +4980,7 @@
         artist: state.parsedShareMeta.artist || '',
         cover_url: state.parsedShareMeta.cover_url || '',
       } : null;
-      btn.disabled = true;
-      btn.textContent = '获取中...';
-      submitExtractTask(url, false, ov, (ov && ov.title) || cTitle);
+      submitExtractTask(url, false, ov, (ov && ov.title) || cTitle, btn);
     });
     on('btn-toggle-log', 'click', () => {
       $('extract-log-pre').hidden = !$('extract-log-pre').hidden;

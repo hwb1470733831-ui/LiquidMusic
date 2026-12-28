@@ -4,6 +4,7 @@
   "lan_share_enabled": true,
   "lan_share_ttl_hours": 24,
   "share_allow_download": true,
-  "wan_mode": "readonly",
+  "share_readonly": false,
+  "wan_mode": "full",
   "wan_quality": "lossless"
 }

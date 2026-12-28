@@ -695,13 +695,14 @@
         <img src="/icon.svg?v=300" alt="LiquidMusic" class="set-about-logo" />
         <div>
           <h3 style="margin:0 0 4px;">LiquidMusic</h3>
-          <div class="set-about-ver">${esc(t('settings.aboutVersion'))}: <strong>v3.0.0</strong> · ${esc(t('settings.aboutLicense'))}: <strong>MIT</strong></div>
+          <div class="set-about-ver">${esc(t('settings.aboutVersion'))}: <strong>v3.0.1</strong> · ${esc(t('settings.aboutLicense'))}: <strong>MIT</strong></div>
           <p class="set-desc" style="margin-top:8px;">${esc(t('settings.aboutDesc'))}</p>
         </div>
       </div>
       <div class="set-card">
         <h4>${esc(t('settings.aboutChangelog'))}</h4>
         <ul class="set-changelog">
+          <li><strong>v3.0.1</strong> — 桌面端零重排 GPU 丝滑优化、扫码分享默认开放协作+一键只读保护、截图识别右上角清除、独立获取状态闭环与自动入歌单、启动自动热升级旧后台</li>
           <li><strong>v3.0.0</strong> — 正式开源版：统一回收站安全删除与平滑切歌、局域网/二维码/跨网统一可撤销访客权限隔离、前后端模块化重构与开源合规清理</li>
           <li><strong>v2.8.0</strong> — ${esc(t('settings.crystalRelease'))}</li>
           <li><strong>v2.7.0</strong> — 设置中心、多语言运行时国际化（简/英/日/繁）、字体排版、播放与歌词设置、安全缓存清理与脱敏配置备份</li>

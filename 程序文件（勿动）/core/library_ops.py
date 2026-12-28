@@ -29,6 +29,9 @@ _APP_GENERATED_NAMES = {
     "cover.webp",
     "folder.jpg",
     "front.jpg",
+    "thumbs.db",
+    ".ds_store",
+    "desktop.ini",
 }
 
 _BATCH_TASKS: dict[str, dict] = {}
@@ -199,7 +202,7 @@ def _is_safe_exclusive_archive_dir(parent_dir: Path, archive_dir: Path, audio_ex
                 return False
             if name_low in _APP_GENERATED_NAMES:
                 continue
-            if entry.suffix.lower() == ".lrc" and entry.stem.lower() == deleted_stem.lower():
+            if entry.suffix.lower() in (".lrc", ".jpg", ".jpeg", ".png", ".webp") and entry.stem.lower() == deleted_stem.lower():
                 continue
             # 发现任何未知文件（用户文档/照片/其他资料），立刻中止整夹清理
             return False
