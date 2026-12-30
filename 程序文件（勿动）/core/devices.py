@@ -8,10 +8,37 @@ import ctypes
 import os
 import shutil
 import socket
+import subprocess
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+
+_MACOS_SYSTEM_VOLUMES = {
+    "macintosh hd",
+    "macintosh hd - data",
+    "preboot",
+    "recovery",
+    "vm",
+    "update",
+    "com.apple.timemachine.localsnapshots",
+}
+
+
+def _is_macos_root_volume(mp: Path) -> bool:
+    if mp.name.lower() in _MACOS_SYSTEM_VOLUMES:
+        return True
+    try:
+        if os.path.samefile(mp, "/"):
+            return True
+    except Exception:
+        pass
+    try:
+        if mp.resolve() == Path("/"):
+            return True
+    except Exception:
+        pass
+    return False
 
 
 def detect_removable_drives() -> list[dict]:
@@ -57,10 +84,12 @@ def detect_removable_drives() -> list[dict]:
     if sys.platform == "darwin":
         vol_dir = Path("/Volumes")
         if vol_dir.exists():
-            mount_roots = [
-                p for p in vol_dir.iterdir()
-                if p.is_dir() and not p.is_symlink() and p.name != "Macintosh HD"
-            ]
+            for p in vol_dir.iterdir():
+                if not p.is_dir() or p.is_symlink() or p.name.startswith("."):
+                    continue
+                if _is_macos_root_volume(p):
+                    continue
+                mount_roots.append(p)
     else:
         for base in (Path("/media"), Path("/run/media")):
             if not base.exists():
@@ -92,8 +121,29 @@ def detect_removable_drives() -> list[dict]:
     return drives
 
 
+def _browse_folder_macos(prompt: str = "选择要添加到音乐库的电脑文件夹") -> str:
+    """macOS 原生文件夹选择对话框（通过线程安全的 osascript 调用访达选择器，无需 tkinter）。"""
+    safe_prompt = prompt.replace("\\", "\\\\").replace('"', '\\"')
+    script = f'POSIX path of (choose folder with prompt "{safe_prompt}")'
+    try:
+        res = subprocess.run(
+            ["osascript", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        if res.returncode == 0:
+            selected = (res.stdout or "").strip()
+            return selected.rstrip("/") if selected != "/" else selected
+    except Exception:
+        pass
+    return ""
+
+
 def browse_local_folder_dialog() -> str:
-    """在电脑本机弹出原生选择文件夹对话框"""
+    """在电脑本机弹出原生选择文件夹对话框（macOS 用原生 Finder osascript，Windows/Linux 用 tkinter）。"""
+    if sys.platform == "darwin":
+        return _browse_folder_macos()
     try:
         import tkinter as tk
         from tkinter import filedialog
@@ -109,6 +159,31 @@ def browse_local_folder_dialog() -> str:
         return selected or ""
     except Exception:
         return ""
+
+
+def reveal_in_file_manager(target: Path) -> bool:
+    """跨平台在系统文件管理器（macOS 访达 / Windows 资源管理器 / Linux）中定位文件或文件夹。"""
+    try:
+        p = Path(target).resolve()
+        if not p.exists():
+            return False
+        if sys.platform == "darwin":
+            cmd = ["open", "-R", str(p)] if p.is_file() else ["open", str(p)]
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        if os.name == "nt":
+            if p.is_file():
+                subprocess.Popen(["explorer", f"/select,{p}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                subprocess.Popen(["explorer", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        opener = shutil.which("xdg-open")
+        if opener:
+            subprocess.Popen([opener, str(p if p.is_dir() else p.parent)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+    except Exception:
+        pass
+    return False
 
 
 def suggested_system_folders() -> list[dict]:
@@ -146,10 +221,20 @@ def detect_lan_ips() -> list[str]:
     return ips
 
 
+def is_macos_webkit(user_agent: str) -> bool:
+    """识别 macOS Safari 或原生 WKWebView 桌面端（不含 Chrome / Edge / Firefox）。"""
+    ua = (user_agent or "").lower()
+    if "macintosh" not in ua or "applewebkit" not in ua:
+        return False
+    if any(k in ua for k in ("chrome", "crios", "edg", "firefox", "opr/")):
+        return False
+    return True
+
+
 def is_ios_safari(user_agent: str) -> bool:
     ua = (user_agent or "").lower()
     if any(k in ua for k in ("iphone", "ipad", "ipod")):
         return True
-    if "macintosh" in ua and "safari" in ua and "chrome" not in ua and "crios" not in ua and "firefox" not in ua:
+    if is_macos_webkit(ua):
         return True
     return False

@@ -6,27 +6,30 @@
 
 **轻量、优雅、以本地音乐为中心的跨设备无损音乐播放器**
 
-[![Version](https://img.shields.io/badge/release-v3.1.0-111827?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v3.1.1-111827?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb?style=flat-square)](LICENSE)
 [![Windows Installer](https://img.shields.io/badge/Windows-Setup.exe%20%7C%20Portable.zip-0f766e?style=flat-square)](#立即下载与安装推荐普通用户)
+[![macOS Native App](https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel%20.dmg-1d4ed8?style=flat-square)](docs/MACOS_GUIDE.md)
 [![Zero Framework](https://img.shields.io/badge/frontend-Vanilla%20HTML%2FCSS%2FJS-4f46e5?style=flat-square)](#开发者工程与源码运行)
 
-[简体中文](README.md) · [English](README_EN.md) · [使用说明](使用说明.html) · [更新日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [贡献指南](CONTRIBUTING.md)
+[简体中文](README.md) · [English](README_EN.md) · [macOS 指南](docs/MACOS_GUIDE.md) · [使用说明](使用说明.html) · [更新日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [贡献指南](CONTRIBUTING.md)
 
 </div>
 
 ---
 
-**LiquidMusic** 是一款专注于本地无损音乐资产管理的跨设备音乐播放器。无需订阅、无需配置环境、无需敲任何命令行——在 Windows 上双击安装包或便携版即可打开独立音乐窗口，翻阅透明实体 CD 唱片架、欣赏真实音频驱动的实时律动黑胶与同步歌词，并支持长按空格轻量语音点歌与手机扫码无线共享。
+**LiquidMusic** 是一款专注于本地无损音乐资产管理的跨设备音乐播放器。无需订阅、无需配置环境、无需敲任何命令行——在 **Windows** 或 **macOS（Apple Silicon / Intel）** 上直接安装即可打开独立原生音乐窗口，翻阅透明实体 CD 唱片架、欣赏真实音频驱动的实时律动黑胶与同步歌词，并支持长按空格轻量语音点歌与手机扫码无线共享。
 
 ## 立即下载与安装（推荐普通用户）
 
 | 发行版本 | 适用人群 | 使用方式 |
 | :--- | :--- | :--- |
-| **`LiquidMusic-Setup.exe`**（Windows 安装版） | 大多数 Windows 用户（推荐） | 双击安装向导，自动创建桌面/开始菜单快捷方式；内置完整运行环境与 FFmpeg，零黑窗启动；**卸载默认保留用户音乐库** |
-| **`LiquidMusic-Portable.zip`**（绿色便携版） | 喜欢免安装或放入 U 盘随身携带的用户 | 解压到任意文件夹，双击 **`LiquidMusic.exe`** 即开即用，歌曲保存在同目录 `我的音乐库/` 中 |
+| **`LiquidMusic-macOS-arm64.dmg`**（Apple Silicon） | **M1 / M2 / M3 / M4 苹果电脑用户（推荐）** | 打开 `.dmg` 将 `LiquidMusic.app` 拖入「应用程序」；原生 Cocoa + WKWebView 融合标题栏、内置纯静态 FFmpeg、支持原生废纸篓与访达选目录；个人曲库安全存于 `~/Music/LiquidMusic/我的音乐库`（详见 [macOS 指南](docs/MACOS_GUIDE.md)） |
+| **`LiquidMusic-macOS-x86_64.dmg`**（Intel Mac） | **Intel 芯片苹果电脑用户** | 同上，针对 Intel x86_64 架构原生构建，开箱即用 |
+| **`LiquidMusic-Setup.exe`**（Windows 安装版） | **Windows 用户（推荐）** | 双击安装向导，自动创建桌面/开始菜单快捷方式；内置完整运行环境与 FFmpeg，零黑窗启动；**卸载默认保留用户音乐库** |
+| **`LiquidMusic-Portable.zip`**（Windows 便携版） | 喜欢免安装或放入 U 盘随身携带的 Windows 用户 | 解压到任意文件夹，双击 **`LiquidMusic.exe`** 即开即用，歌曲保存在同目录 `我的音乐库/` 中 |
 
-> 也可直接双击打开项目内的图文版 [**使用说明.html**](使用说明.html) 查看手势、语音口令与常见使用技巧。
+> 也可直接双击打开项目内的图文版 [**使用说明.html**](使用说明.html) 或查看 [**macOS 安装与构建指南**](docs/MACOS_GUIDE.md)。
 
 <div align="center">
   <img src="docs/screenshots/01_crystal_shelf_light.png" alt="LiquidMusic 透明实体 CD 唱片架（冰晶浅色）" width="100%" />
@@ -35,7 +38,9 @@
 
 ---
 
-## 核心特色（v3.1.0）
+## 核心特色（v3.1.1）
+
+- **macOS 原生桌面应用（Apple Silicon & Intel）**：全新 Cocoa + WKWebView 原生苹果桌面壳与全透明融合标题栏、原生顶部菜单与 `⌘K / ⌘V / ⌘, / ⌘Q` 快捷键、原生 Foundation 废纸篓与访达文件夹选择、内置纯静态 FFmpeg 与自动 `.dmg` / `.zip` 构建发布管线。
 
 - **水晶黑胶唱机序章 → 镜面琉璃曲库 → 专辑目录 → 纯净沉浸播放**：全新现代极简透明水晶防尘盖黑胶唱机开场空间，配液态玻璃流光丝带与随播放自动落针/抬臂的机械唱臂；轻触唱机无缝展开 **4+1+4 对称翼展光学镜面 CoverFlow 水晶曲库**，点选同艺人专辑目录再丝滑滑出旋转虹彩光盘进入零波浪干扰的纯净沉浸播放，全程不断音。
 - **Obsidian 深夜 & Pearl 晨曦双光学主题**：默认深邃黑曜午夜蓝，浅色升级为冰川冷雾珍珠银蓝，并首次将沉浸播放与专辑目录全面贯通日夜通透美学。
@@ -116,7 +121,7 @@ python -m venv "程序文件（勿动）/.venv"
 "程序文件（勿动）/.venv/Scripts/python" "程序文件（勿动）/app.py"
 ```
 
-macOS / Linux 也可直接运行：
+macOS 用户源码启动也可直接双击根目录 **`双击启动音乐_macOS.command`**，或运行：
 ```bash
 bash "程序文件（勿动）/start.sh"
 ```
@@ -155,17 +160,19 @@ bash "程序文件（勿动）/start.sh"
 LiquidMusic/
 ├── 使用说明.html                # 面向普通用户的图文快速上手指南
 ├── 双击启动音乐.bat              # 开发者源码版 Windows 一键启动入口
+├── 双击启动音乐_macOS.command    # 开发者源码版 macOS 一键双击启动入口
 ├── 新手必看说明.txt              # 纯文本 3 步快速说明
 ├── 我的音乐库/                   # 默认内置曲库目录（自动忽略内部 _web_cache）
-├── release/                     # 打包产物目录（LiquidMusic-Setup.exe / LiquidMusic-Portable.zip）
-├── docs/                        # 截图、发行说明与质量复查报告
+├── release/                     # 打包产物目录（Windows Setup/Portable & macOS .dmg/.zip）
+├── docs/                        # 截图、macOS 指南、发行说明与质量复查报告
 └── 程序文件（勿动）/
-    ├── app.py                   # 应用启动入口（支持源码与 PyInstaller 独立运行）
+    ├── app.py                   # 跨平台统一启动入口（支持源码、Windows 冻结包与 macOS 原生 .app）
     ├── build_release.py         # Windows 安装版 & 便携版一键构建脚本
-    ├── installer/LiquidMusic.iss# Inno Setup 安装向导脚本
-    ├── core/                    # 后端核心（media / recognition / art_cover / server / share_auth 等）
-    ├── web_ui/                  # 原生前端（app.js / playback_pro.js / voice_assistant.js / visualizer.js 等）
-    └── tests/                   # 隔离临时曲库自动化测试套件
+    ├── build_macos.py           # macOS 原生 .app / .dmg / .zip 一键构建脚本
+    ├── installer/               # Windows Inno Setup 与 macOS .icns / 安装说明工程
+    ├── core/                    # 后端核心（paths / macos_desktop / devices / library_ops / media / server 等）
+    ├── web_ui/                  # 原生前端（prelude / app / playback_pro / voice_assistant / visualizer 等）
+    └── tests/                   # 隔离临时曲库跨平台自动化测试套件
 ```
 
 ---

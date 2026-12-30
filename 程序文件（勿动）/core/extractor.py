@@ -272,8 +272,37 @@ def _port_open(host: str, port: int, timeout: float = 0.25) -> bool:
 _PROXY_CACHE = None
 
 
+def _detect_macos_system_proxy() -> str:
+    """读取 macOS 系统网络代理配置 (scutil --proxy)，仅在端口实际可达时启用。"""
+    if sys.platform != "darwin":
+        return ""
+    try:
+        res = subprocess.run(["scutil", "--proxy"], capture_output=True, text=True, timeout=3)
+        if res.returncode != 0 or not res.stdout:
+            return ""
+        kv: dict[str, str] = {}
+        for line in res.stdout.splitlines():
+            if ":" not in line:
+                continue
+            k, _, v = line.partition(":")
+            kv[k.strip()] = v.strip()
+        for enable_key, host_key, port_key, scheme in (
+            ("HTTPEnable", "HTTPProxy", "HTTPPort", "http"),
+            ("HTTPSEnable", "HTTPSProxy", "HTTPSPort", "http"),
+            ("SOCKSEnable", "SOCKSProxy", "SOCKSPort", "socks5"),
+        ):
+            if kv.get(enable_key) == "1":
+                host = kv.get(host_key) or "127.0.0.1"
+                port_s = kv.get(port_key) or ""
+                if port_s.isdigit() and _port_open(host, int(port_s)):
+                    return f"{scheme}://{host}:{port_s}"
+    except Exception:
+        pass
+    return ""
+
+
 def effective_proxy() -> str:
-    """确定代理：环境变量 > 系统代理注册表 > 常见本地端口探测。都没有则直连。"""
+    """确定代理：环境变量 > Windows/macOS 系统代理 > 常见本地端口探测。都没有则直连。"""
     global _PROXY_CACHE
     if _PROXY_CACHE is not None:
         return _PROXY_CACHE
@@ -299,6 +328,11 @@ def effective_proxy() -> str:
                     return _PROXY_CACHE
         except Exception:
             pass
+    elif sys.platform == "darwin":
+        mac_proxy = _detect_macos_system_proxy()
+        if mac_proxy:
+            _PROXY_CACHE = mac_proxy
+            return _PROXY_CACHE
 
     for port in (7897, 7890, 10809, 10808, 2080, 1080, 8889):
         if _port_open("127.0.0.1", port):

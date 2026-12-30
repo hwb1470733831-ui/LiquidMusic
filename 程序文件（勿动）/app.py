@@ -29,7 +29,7 @@ if not IS_FROZEN and str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core import __version__ as APP_VERSION  # noqa: E402
-from core.paths import CACHE_DIR, DEFAULT_PORT  # noqa: E402
+from core.paths import APP_ROOT, CACHE_DIR, DEFAULT_PORT, USER_ROOT  # noqa: E402
 
 CREATE_NO_WINDOW = (0x08000000 | 0x00000200) if os.name == "nt" else 0  # NO_WINDOW | NEW_PROCESS_GROUP
 
@@ -90,6 +90,9 @@ def _find_app_browser() -> str | None:
         cands = [
             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
             "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            "/Applications/Arc.app/Contents/MacOS/Arc",
         ]
     else:
         import shutil
@@ -100,7 +103,17 @@ def _find_app_browser() -> str | None:
     return None
 
 
-def _launch_desktop_app(port: int) -> None:
+def _launch_desktop_app(port: int, force_browser: bool = False) -> None:
+    # macOS 优先启动基于系统原生 Cocoa + WKWebView 的独立桌面 App 窗口；
+    # 若源码环境未安装 pywebview 或用户指定 --browser，则无缝回退到浏览器独立窗口。
+    if sys.platform == "darwin" and not force_browser:
+        try:
+            from core import macos_desktop
+            if macos_desktop.launch_macos_app(port):
+                return
+        except Exception:
+            pass
+
     running_port = _find_running_port(port, allow_upgrade=True)
     if running_port is None:
         env = os.environ.copy()
@@ -114,20 +127,25 @@ def _launch_desktop_app(port: int) -> None:
             log_file = None
         if IS_FROZEN:
             cmd = [sys.executable, "--web", "--no-browser", "--quiet", f"--port={port}"]
+            launch_cwd = str(USER_ROOT if USER_ROOT.exists() else ROOT)
         else:
             py_dir = Path(sys.executable).parent
             pyw = py_dir / "pythonw.exe"
             exe = str(pyw if (os.name == "nt" and pyw.exists()) else sys.executable)
-            cmd = [exe, "-B", str(ROOT / "app.py"), "--web", "--no-browser", "--quiet", f"--port={port}"]
-        subprocess.Popen(
-            cmd,
-            cwd=str(ROOT),
+            cmd = [exe, "-B", str(APP_ROOT / "app.py"), "--web", "--no-browser", "--quiet", f"--port={port}"]
+            launch_cwd = str(APP_ROOT)
+        popen_kwargs: dict = dict(
+            cwd=launch_cwd,
             env=env,
             stdout=log_file or subprocess.DEVNULL,
             stderr=log_file or subprocess.DEVNULL,
-            creationflags=CREATE_NO_WINDOW,
             close_fds=True,
         )
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = CREATE_NO_WINDOW
+        else:
+            popen_kwargs["start_new_session"] = True
+        subprocess.Popen(cmd, **popen_kwargs)
         if log_file is not None:
             try:
                 log_file.close()
@@ -151,6 +169,13 @@ def _launch_desktop_app(port: int) -> None:
 
 def main():
     args = sys.argv[1:]
+
+    # 兼容独立打包（Windows .exe / macOS .app）内部通过 [sys.executable, "-m", "yt_dlp", ...] 调用 yt-dlp
+    if len(args) >= 2 and args[0] == "-m" and args[1] == "yt_dlp":
+        import yt_dlp
+        sys.argv = ["yt-dlp"] + args[2:]
+        raise SystemExit(yt_dlp.main())
+
     port = DEFAULT_PORT
     for a in args:
         if a.startswith("--port=") and a.split("=", 1)[1].isdigit():
@@ -166,7 +191,7 @@ def main():
         server.main()
         return
 
-    _launch_desktop_app(port)
+    _launch_desktop_app(port, force_browser=("--browser" in args))
 
 
 if __name__ == "__main__":

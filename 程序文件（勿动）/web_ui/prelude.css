@@ -841,3 +841,9 @@ html:not([data-theme="dark"]) .pl-pill-btn .pl-ico-moon { display: block; }
   .lm-tt-arm-base { width: 48px; height: 48px; }
   .lm-tt-arm-pivot { right: calc(18% + 24px); top: calc(8% + 24px); }
 }
+
+/* macOS 原生透明融合标题栏交通灯安全区 */
+html.platform-macos-native .pl-topbar {
+  height: 92px;
+  padding-top: 38px;
+}

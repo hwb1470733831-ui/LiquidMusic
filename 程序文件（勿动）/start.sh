@@ -2,6 +2,7 @@
 set -e
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONUTF8=1
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 cd "$(dirname "$0")"
 
@@ -10,7 +11,7 @@ if [ ! -f ".venv/.ready" ] || [ ! -x ".venv/bin/python" ]; then
   echo "  LiquidMusic 首次启动正在自动准备轻量运行环境（仅约 15 MB）..."
   echo "============================================================"
   if ! command -v python3 >/dev/null 2>&1; then
-    echo "[提示] 请先安装 Python 3.10+ 后重新运行本脚本。"
+    echo "[提示] 请先安装 Python 3.10+ 后重新运行本脚本（macOS 可运行 brew install python）。"
     exit 1
   fi
   python3 -B -m venv .venv

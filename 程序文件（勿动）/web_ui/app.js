@@ -1,6 +1,9 @@
 (() => {
   'use strict';
 
+  const IS_MAC_OS = /Mac|Macintosh/i.test((navigator.platform || '') + ' ' + (navigator.userAgent || ''));
+  const PASTE_KEY_LABEL = IS_MAC_OS ? '⌘V' : 'Ctrl+V';
+
   const state = {
     allTracks: [],
     drives: [],
@@ -690,7 +693,7 @@
         key: 'welcome:extract',
         welcomeAction: 'extract',
         title: '搜歌 · 贴截图抓歌',
-        artist: '输入歌名、歌词或 Ctrl+V 贴图无损入库',
+        artist: `输入歌名、歌词或 ${PASTE_KEY_LABEL} 贴图无损入库`,
         tracks: [],
         coverTrack: null,
         isHires: false,
@@ -2654,7 +2657,7 @@
             <div class="onboard-step">1</div>
             <div class="onboard-icon">🔎</div>
             <h3>搜歌 / 贴截图抓歌</h3>
-            <p>打歌名、打一句歌词、贴视频链接，或直接 <strong>Ctrl+V</strong> 贴入听歌截图，自动无损入库并配齐封面与逐行歌词。</p>
+            <p>打歌名、打一句歌词、贴视频链接，或直接 <strong>${PASTE_KEY_LABEL}</strong> 贴入听歌截图，自动无损入库并配齐封面与逐行歌词。</p>
             <div class="onboard-actions">
               <button class="am-btn-red" data-onboard="extract">立即搜歌 / 识图</button>
             </div>
@@ -4316,7 +4319,7 @@
             const b64 = state.pendingOcrB64;
             runOcrBase64(b64);
           } else {
-            $('smart-results').innerHTML = `<div class="smart-empty">识图功能已就绪！现在点右上角 <strong>📷 识图</strong> 或直接 <strong>Ctrl+V</strong> 贴截图即可找歌。</div>`;
+            $('smart-results').innerHTML = `<div class="smart-empty">识图功能已就绪！现在点右上角 <strong>📷 识图</strong> 或直接 <strong>${PASTE_KEY_LABEL}</strong> 贴截图即可找歌。</div>`;
           }
         } else if (st.status === 'error') {
           clearInterval(state.ocrInstallTimer);
@@ -4648,7 +4651,7 @@
     if (emptyEl) {
       emptyEl.innerHTML = isRec
         ? `<div class="smart-empty-icons">🎙️ · 🎵 · ✨</div><div>识别出歌曲后，这里会自动呈现官方高清封面与高音质无损音源</div>`
-        : `<div class="smart-empty-icons">♫ · 📷 · 🔗</div><div>想听什么直接打歌名或一句歌词，也可以把听歌/视频截图直接 <strong>Ctrl+V</strong> 贴进来</div>`;
+        : `<div class="smart-empty-icons">♫ · 📷 · 🔗</div><div>想听什么直接打歌名或一句歌词，也可以把听歌/视频截图直接 <strong>${PASTE_KEY_LABEL}</strong> 贴进来</div>`;
     }
     if (!isRec) {
       stopMicRecognize(true);
@@ -6222,6 +6225,28 @@
 
     // 键盘快捷键（空格短按/长按语音交互由 LM.voice 统一接管，无语音模块时回退直接播控）
     document.addEventListener('keydown', (e) => {
+      // macOS / Desktop 原生习惯快捷键：Cmd/Ctrl+K 快速聚焦搜索，Cmd+, 打开设置中心
+      if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+        const lk = (e.key || '').toLowerCase();
+        if (lk === 'k') {
+          const si = $('search-input');
+          if (si) {
+            e.preventDefault();
+            if (LM.prelude && LM.prelude.isActive()) LM.prelude.close();
+            si.focus();
+            si.select();
+          }
+          return;
+        }
+        if (e.metaKey && e.key === ',') {
+          const sb = $('btn-open-settings');
+          if (sb) {
+            e.preventDefault();
+            sb.click();
+          }
+          return;
+        }
+      }
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
       if (e.code === 'Space') {
         if (LM.voice && LM.voice.isSpaceHandled && LM.voice.isSpaceHandled()) return;

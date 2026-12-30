@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 sys.dont_write_bytecode = True
 
@@ -232,10 +233,33 @@ def _find_cloudflared() -> str | None:
     found = _paths.resolve_binary("cloudflared")
     if found:
         return found
-    for cand in (TOOLS_DIR / "cloudflared.exe", TOOLS_DIR / "cloudflared"):
-        if cand.exists():
-            return str(cand)
+    for base in (TOOLS_DIR, _paths.WRITABLE_BIN_DIR):
+        for cand in (base / "cloudflared.exe", base / "cloudflared"):
+            if cand.exists() and cand.is_file():
+                return str(cand)
     return None
+
+
+def _extract_cloudflared_tgz(raw: bytes, dst: Path) -> bool:
+    """安全解压 macOS cloudflared-darwin-*.tgz 归档并提取 cloudflared 二进制。"""
+    import io
+    import tarfile
+
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
+        for member in tf.getmembers():
+            if not member.isfile():
+                continue
+            if Path(member.name).name == "cloudflared":
+                src = tf.extractfile(member)
+                if src is None:
+                    continue
+                payload = src.read()
+                if len(payload) < 1024 * 1024:
+                    continue
+                dst.write_bytes(payload)
+                os.chmod(dst, 0o755)
+                return True
+    return False
 
 
 def _ensure_cloudflared() -> str | None:
@@ -245,20 +269,30 @@ def _ensure_cloudflared() -> str | None:
     sys_name = _platform.system().lower()
     machine = _platform.machine().lower()
     is_arm = "arm" in machine or "aarch64" in machine
+    target_bin_dir = _paths.WRITABLE_BIN_DIR
+    is_tgz = False
     if sys_name == "windows":
         asset = "cloudflared-windows-amd64.exe"
-        dst = _paths.BIN_DIR / "cloudflared.exe"
+        dst = target_bin_dir / "cloudflared.exe"
+    elif sys_name == "darwin":
+        asset = "cloudflared-darwin-arm64.tgz" if is_arm else "cloudflared-darwin-amd64.tgz"
+        dst = target_bin_dir / "cloudflared"
+        is_tgz = True
     elif sys_name == "linux":
         asset = "cloudflared-linux-arm64" if is_arm else "cloudflared-linux-amd64"
-        dst = _paths.BIN_DIR / "cloudflared"
+        dst = target_bin_dir / "cloudflared"
     else:
         return None
     url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/{asset}"
     try:
-        _paths.BIN_DIR.mkdir(parents=True, exist_ok=True)
+        target_bin_dir.mkdir(parents=True, exist_ok=True)
         raw = core._http_get_bytes(url, timeout=90.0, use_proxy=True)
         if len(raw) < 1024 * 1024:
             return None
+        if is_tgz:
+            if not _extract_cloudflared_tgz(raw, dst):
+                return None
+            return str(dst)
         dst.write_bytes(raw)
         if os.name != "nt":
             os.chmod(dst, 0o755)

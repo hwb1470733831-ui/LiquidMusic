@@ -516,7 +516,7 @@
         <img src="/icon.svg?v=300" alt="LiquidMusic" class="set-about-logo" />
         <div>
           <h3 style="margin:0 0 4px;">LiquidMusic</h3>
-          <div class="set-about-ver">${esc(t('settings.aboutVersion'))}: <strong>v3.1.0</strong> · ${esc(t('settings.aboutLicense'))}: <strong>MIT</strong></div>
+          <div class="set-about-ver">${esc(t('settings.aboutVersion'))}: <strong>v3.1.1</strong> · ${esc(t('settings.aboutLicense'))}: <strong>MIT</strong></div>
           <p class="set-desc" style="margin-top:8px;">${esc(t('settings.aboutDesc'))}</p>
         </div>
       </div>

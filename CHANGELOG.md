@@ -2,6 +2,19 @@
 
 All notable changes to **LiquidMusic** are documented in this file.
 
+## [v3.1.1] — 2026-12-31 (macOS Native Desktop Edition)
+
+### macOS Native Desktop App (Apple Silicon & Intel)
+- **Native Cocoa + WKWebView Shell (`core/macos_desktop.py`, `app.py`)**: Lightweight native macOS desktop window using system WebKit with zero Chromium bloat, full-size content transparent fused titlebar (`NSWindowStyleMaskFullSizeContentView`), native menu bar (Library / View / Edit), macOS keyboard shortcuts (`⌘K`, `⌘V`, `⌘,`, `⌘Q`), seamless single-process embedded lossless server lifecycle, and graceful browser fallback when running minimal source installs without `pywebview`.
+- **Deep macOS System Integration (`core/paths.py`, `core/devices.py`, `core/library_ops.py`, `core/share_auth.py`, `core/extractor.py`, `core/server.py`)**:
+  - Proper `.app` Bundle frozen layout isolating personal music safely in `~/Music/LiquidMusic/我的音乐库`, hiding internal `_web_cache` via native `UF_HIDDEN` (`os.chflags`), storing runtime tools in writable `~/Library/Application Support/LiquidMusic/bin`, and probing Homebrew/MacPorts binary paths (`/opt/homebrew/bin`, `/usr/local/bin`) when launched from Finder/Launchpad.
+  - Native macOS Trash support via Foundation `NSFileManager.trashItemAtURL` (supports Finder "Put Back") while blocking silent permanent deletion on `/Volumes/` external drives.
+  - Thread-safe native Finder folder picker (`osascript`), improved `/Volumes` root-volume filtering, `scutil --proxy` system proxy detection, `cloudflared-darwin-arm64/amd64.tgz` auto-extraction for cross-network QR sharing, frozen `-m yt_dlp` dispatch, and safe raw FLAC fallback on macOS WKWebView when FFmpeg is absent.
+- **macOS UI & WebKit Polish (`web_ui/index.html`, `app.css`, `prelude.css`, `app.js`)**: Dedicated traffic-light titlebar safe insets for `platform-macos-native`, complete `-webkit-backdrop-filter` coverage, and `⌘V` shortcut hints on macOS.
+- **Packaging, One-Click Launcher & CI/CD (`build_macos.py`, `installer/macos/`, `双击启动音乐_macOS.command`, `.github/workflows/build-macos.yml`, `.github/workflows/ci.yml`)**:
+  - Lossless `.icns` generation directly from original `web_ui/icon.svg`, static macOS FFmpeg/FFprobe verification via `otool -L`, ad-hoc codesigning, frozen `.app` smoke tests, `.dmg` & `.zip` + `.sha256` packaging.
+  - Expanded GitHub Actions CI to Ubuntu + Windows + `macos-15`, added dual-architecture macOS release workflow (`macos-15` arm64 & `macos-15-intel` x86_64), and added cross-platform unit test suite `tests/test_macos_platform.py`.
+
 ## [v3.1.0] — 2026-12-31
 
 ### Spatial Visual Experience & 4-Stage Continuity

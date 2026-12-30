@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-15]
         python-version: ["3.11", "3.13"]
 
     steps:
@@ -37,7 +37,12 @@ jobs:
         run: |
           import pathlib, py_compile
           root = pathlib.Path("程序文件（勿动）")
-          files = [root / "app.py"] + sorted((root / "core").glob("*.py")) + sorted((root / "tests").glob("*.py"))
+          files = (
+              [root / "app.py", root / "build_release.py", root / "build_macos.py"]
+              + sorted((root / "core").glob("*.py"))
+              + sorted((root / "installer" / "macos").glob("*.py"))
+              + sorted((root / "tests").glob("*.py"))
+          )
           for f in files:
               py_compile.compile(str(f), doraise=True)
           print(f"Compiled {len(files)} Python files cleanly.")
@@ -52,7 +57,7 @@ jobs:
               subprocess.run(["node", "--check", str(f)], check=True)
           print(f"Checked {len(files)} JavaScript files cleanly.")
 
-      - name: Run isolated backend security & deletion unit tests
+      - name: Run isolated backend & cross-platform unit tests
         shell: python
         run: |
           import pathlib, subprocess, sys

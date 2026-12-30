@@ -51,12 +51,136 @@ class _SHFILEOPSTRUCTW(ctypes.Structure):
     ]
 
 
+def _is_macos_external_volume(path: Path) -> bool:
+    """判断路径是否位于 macOS 外接 /Volumes 卷（非系统根卷）。"""
+    try:
+        resolved = path.resolve()
+        parts = resolved.parts
+        if len(parts) >= 3 and parts[0] == "/" and parts[1] == "Volumes":
+            vol_root = Path("/") / "Volumes" / parts[2]
+            try:
+                if os.path.samefile(vol_root, "/"):
+                    return False
+            except Exception:
+                pass
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _move_to_trash_macos(path: Path) -> tuple[bool, str, str]:
+    """
+    macOS 原生移入废纸篓（支持「放回原处」且零外部依赖）：
+    1. 优先通过 PyObjC Foundation.NSFileManager.trashItemAtURL_resultingItemURL_error_
+    2. 其次通过强类型 ctypes Objective-C runtime 调用 Foundation NSFileManager（兼容 Apple Silicon arm64 & Intel x86_64）
+    3. 再次尝试 send2trash
+    4. 最后回退 osascript Finder delete POSIX file
+    """
+    resolved = str(path.resolve())
+
+    # 1) PyObjC Foundation (macOS 打包版内置)
+    try:
+        import Foundation  # type: ignore
+
+        url = Foundation.NSURL.fileURLWithPath_(resolved)
+        fm = Foundation.NSFileManager.defaultManager()
+        ok, _resulting, err = fm.trashItemAtURL_resultingItemURL_error_(url, None, None)
+        if ok and not path.exists():
+            return True, "", ""
+        if err is not None:
+            return False, "RECYCLE_FAILED", f"移入废纸篓失败：{err}"
+    except ImportError:
+        pass
+    except Exception:
+        pass
+
+    # 2) 纯标准库 ctypes + Foundation Objective-C runtime（零 Finder 授权弹窗，遵循 arm64 强类型 ABI）
+    try:
+        objc = ctypes.cdll.LoadLibrary("/usr/lib/libobjc.A.dylib")
+        ctypes.cdll.LoadLibrary("/System/Library/Frameworks/Foundation.framework/Foundation")
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+
+        msg_ptr = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+        msg_0 = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(msg_ptr)
+        msg_cstr = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)(msg_ptr)
+        msg_1 = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(msg_ptr)
+        msg_trash = ctypes.CFUNCTYPE(
+            ctypes.c_bool,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(ctypes.c_void_p),
+        )(msg_ptr)
+
+        ns_string = objc.objc_getClass(b"NSString")
+        ns_url = objc.objc_getClass(b"NSURL")
+        ns_fm = objc.objc_getClass(b"NSFileManager")
+        path_ns = msg_cstr(ns_string, objc.sel_registerName(b"stringWithUTF8String:"), resolved.encode("utf-8"))
+        url_ns = msg_1(ns_url, objc.sel_registerName(b"fileURLWithPath:"), path_ns)
+        fm_obj = msg_0(ns_fm, objc.sel_registerName(b"defaultManager"))
+        out_url = ctypes.c_void_p()
+        out_err = ctypes.c_void_p()
+        ok = bool(
+            msg_trash(
+                fm_obj,
+                objc.sel_registerName(b"trashItemAtURL:resultingItemURL:error:"),
+                url_ns,
+                ctypes.byref(out_url),
+                ctypes.byref(out_err),
+            )
+        )
+        if ok and not path.exists():
+            return True, "", ""
+    except Exception:
+        pass
+
+    # 3) 可选 send2trash
+    try:
+        from send2trash import send2trash
+        send2trash(resolved)
+        if not path.exists():
+            return True, "", ""
+    except Exception:
+        pass
+
+    # 4) 回退系统 osascript Finder
+    try:
+        import subprocess
+        res = subprocess.run(
+            [
+                "osascript",
+                "-e",
+                "on run argv",
+                "-e",
+                'tell application "Finder" to delete POSIX file (item 1 of argv)',
+                "-e",
+                "end run",
+                resolved,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        if res.returncode == 0 and not path.exists():
+            return True, "", ""
+    except Exception:
+        pass
+
+    return False, "RECYCLE_FAILED", "移入 macOS 废纸篓失败，已保留原文件"
+
+
 def can_recycle_path(path: Path, source_type: str = "") -> tuple[bool, str]:
     """
-    判断目标路径是否支持移入系统回收站。
+    判断目标路径是否支持移入系统回收站 / macOS 废纸篓。
     返回 (supported, reason_code)。
     Windows 固定磁盘支持 SHFileOperationW 回收站；
-    外接 U 盘 (DRIVE_REMOVABLE) / 网络路径 / 非 Windows 未装回收站工具则不支持。
+    macOS 本地磁盘原生支持 NSFileManager 废纸篓；
+    外接 U 盘 (DRIVE_REMOVABLE / /Volumes 外接卷) / 网络路径 / Linux 未装回收站工具则不支持。
     """
     if source_type == "usb":
         return False, "USB_NO_RECYCLE"
@@ -77,7 +201,11 @@ def can_recycle_path(path: Path, source_type: str = "") -> tuple[bool, str]:
             return True, ""
         except Exception:
             return False, "RECYCLE_CHECK_FAILED"
-    # macOS / Linux 若无 send2trash，明确标记不支持回收站，严禁静默降级为永久删除
+    if sys.platform == "darwin":
+        if _is_macos_external_volume(path):
+            return False, "USB_NO_RECYCLE"
+        return True, ""
+    # Linux 若无 send2trash，明确标记不支持回收站，严禁静默降级为永久删除
     try:
         import importlib.util
         if importlib.util.find_spec("send2trash") is not None:
@@ -89,7 +217,7 @@ def can_recycle_path(path: Path, source_type: str = "") -> tuple[bool, str]:
 
 def move_to_recycle_bin(path: Path) -> tuple[bool, str, str]:
     """
-    将单个文件或目录移入系统回收站。
+    将单个文件或目录移入系统回收站 / macOS 废纸篓。
     返回 (ok, error_code, detail_message)。
     严禁在回收失败时自动降级为永久删除！
     """
@@ -127,6 +255,9 @@ def move_to_recycle_bin(path: Path) -> tuple[bool, str, str]:
             return False, "FILE_LOCKED", "文件正在被占用或无权操作"
         except Exception as e:
             return False, "RECYCLE_FAILED", f"移入系统回收站失败：{e}"
+
+    if sys.platform == "darwin":
+        return _move_to_trash_macos(path)
 
     try:
         from send2trash import send2trash

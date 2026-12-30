@@ -1,5 +1,5 @@
 #define MyAppName "LiquidMusic"
-#define MyAppVersion "3.1.0"
+#define MyAppVersion "3.1.1"
 #define MyAppPublisher "LiquidMusic Open Source"
 #define MyAppExeName "LiquidMusic.exe"
 

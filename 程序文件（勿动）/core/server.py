@@ -1792,6 +1792,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                     },
                     "archive_dir": str(ARCHIVE_DIR),
                     "port": port,
+                    "platform": sys.platform,
                     "lan_urls": lan_urls,
                     "local_url": f"http://127.0.0.1:{port}",
                     "ocr_installed": _is_ocr_installed(),
@@ -1940,12 +1941,13 @@ class MusicStationHandler(BaseHTTPRequestHandler):
             req_fmt = (qs.get("format") or ["auto"])[0].lower()
             src: Path = track["_path"]
             ua = self.headers.get("User-Agent", "")
+            can_alac = bool(src.suffix.lower() == ".flac" and _devices.is_ios_safari(ua) and core.resolve_tool("ffmpeg"))
             if req_fmt == "auto":
                 if auth["scope"] == "wan":
                     wan_q = _share_auth.get_wan_quality()
-                    req_fmt = wan_q if wan_q in ("mp3", "smooth") else ("alac" if (src.suffix.lower() == ".flac" and _devices.is_ios_safari(ua)) else "original")
+                    req_fmt = wan_q if wan_q in ("mp3", "smooth") else ("alac" if can_alac else "original")
                 else:
-                    req_fmt = "alac" if (src.suffix.lower() == ".flac" and _devices.is_ios_safari(ua)) else "original"
+                    req_fmt = "alac" if can_alac else "original"
             try:
                 if req_fmt in ("original", "raw", "lossless") or (req_fmt == "flac" and src.suffix.lower() == ".flac"):
                     target = src

@@ -153,10 +153,10 @@ class LiquidMusicV302Tests(unittest.TestCase):
         return resp.status, data, resp_hdrs
 
     def test_01_version_and_truthful_quality(self):
-        self.assertEqual(APP_VERSION, "3.1.0")
+        self.assertEqual(APP_VERSION, "3.1.1")
         st, info, _ = self._req("GET", "/api/info")
         self.assertEqual(st, 200)
-        self.assertEqual(info["version"], "3.1.0")
+        self.assertEqual(info["version"], "3.1.1")
 
         _, lib, _ = self._req("GET", "/api/library?force=1")
         bili_t = next(t for t in lib["tracks"] if "青花瓷" in t["title"])

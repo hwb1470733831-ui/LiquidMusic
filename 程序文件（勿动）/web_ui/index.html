@@ -28,14 +28,27 @@
         if (p.motion || localStorage.getItem('am_motion')) root.setAttribute('data-motion', p.motion || localStorage.getItem('am_motion'));
         var meta = document.querySelector('meta[name="theme-color"]');
         if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0b0d14' : '#dce5f2');
+        var isMac = /Mac|Macintosh/i.test((navigator.platform || '') + ' ' + (navigator.userAgent || ''));
+        if (isMac) root.classList.add('platform-macos');
+        var qp = new URLSearchParams(window.location.search);
+        var isMacShell = qp.get('desktop') === 'macos' || sessionStorage.getItem('lm_desktop_shell') === 'macos';
+        if (isMacShell) {
+          root.classList.add('platform-macos-native');
+          try { sessionStorage.setItem('lm_desktop_shell', 'macos'); } catch(e) {}
+          if (qp.has('desktop')) {
+            qp.delete('desktop');
+            var cleanSearch = qp.toString();
+            history.replaceState(null, '', window.location.pathname + (cleanSearch ? '?' + cleanSearch : '') + window.location.hash);
+          }
+        }
       } catch(e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/tokens.css?v=340" />
-  <link rel="stylesheet" href="/app.css?v=340" />
-  <link rel="stylesheet" href="/modules.css?v=340" />
-  <link rel="stylesheet" href="/collection.css?v=340" />
-  <link rel="stylesheet" href="/prelude.css?v=340" />
+  <link rel="stylesheet" href="/tokens.css?v=341" />
+  <link rel="stylesheet" href="/app.css?v=341" />
+  <link rel="stylesheet" href="/modules.css?v=341" />
+  <link rel="stylesheet" href="/collection.css?v=341" />
+  <link rel="stylesheet" href="/prelude.css?v=341" />
 </head>
 <body>
   <!-- 极淡氛围背景光（随当前封面柔和染色） -->

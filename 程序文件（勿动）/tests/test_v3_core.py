@@ -164,7 +164,8 @@ class LiquidMusicV3CoreTests(unittest.TestCase):
             shutil.move(str(p), str(dest))
             return True, "", "已移入回收站"
 
-        with mock.patch.object(library_ops, "move_to_recycle_bin", side_effect=_mock_recycle):
+        with mock.patch.object(library_ops, "can_recycle_path", return_value=(True, "")), \
+             mock.patch.object(library_ops, "move_to_recycle_bin", side_effect=_mock_recycle):
             st, res, _ = self._req(
                 "POST",
                 "/api/tracks/delete/batch",
@@ -213,7 +214,8 @@ class LiquidMusicV3CoreTests(unittest.TestCase):
             shutil.move(str(p), str(fake_trash / p.name))
             return True, "", "已移入回收站"
 
-        with mock.patch.object(library_ops, "move_to_recycle_bin", side_effect=_mock_recycle):
+        with mock.patch.object(library_ops, "can_recycle_path", return_value=(True, "")), \
+             mock.patch.object(library_ops, "move_to_recycle_bin", side_effect=_mock_recycle):
             st, res, _ = self._req(
                 "POST",
                 "/api/tracks/delete/batch",

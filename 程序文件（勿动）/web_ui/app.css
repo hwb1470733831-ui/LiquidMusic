@@ -1129,6 +1129,7 @@ input, textarea, pre, code { user-select: text; }
   color: rgba(255, 255, 255, 0.55);
   background: rgba(0, 0, 0, 0.32);
   backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   padding: 6px 14px;
   border-radius: 999px;
   pointer-events: none;
@@ -1143,6 +1144,7 @@ input, textarea, pre, code { user-select: text; }
   min-width: 230px;
   background: var(--elev);
   backdrop-filter: saturate(200%) blur(24px);
+  -webkit-backdrop-filter: saturate(200%) blur(24px);
   border-radius: 14px;
   padding: 6px;
   box-shadow: var(--pop-shadow);
@@ -1189,6 +1191,7 @@ input, textarea, pre, code { user-select: text; }
   z-index: 95;
   background: rgba(0, 0, 0, 0.48);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1798,7 +1801,7 @@ body.guest-mode.guest-collab .guest-collab-only { display: flex !important; }
   .qr-connect-card { flex-direction: column; text-align: center; }
 }
 
-.drop-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(37, 99, 235, 0.12); backdrop-filter: blur(14px); display: flex; align-items: center; justify-content: center; }
+.drop-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(37, 99, 235, 0.12); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); display: flex; align-items: center; justify-content: center; }
 .drop-overlay[hidden] { display: none; }
 .drop-box { background: var(--elev); border: 2px dashed var(--accent); border-radius: 24px; padding: 40px 54px; text-align: center; box-shadow: var(--pop-shadow); }
 .drop-icon { font-size: 42px; color: var(--accent); margin-bottom: 8px; }
@@ -5116,6 +5119,23 @@ html:not([data-theme="dark"]) .immersive-overlay:not(.night-dim) .imm-lyric-line
 html:not([data-theme="dark"]) .immersive-overlay:not(.night-dim) .imm-no-lyrics-bar {
   background: rgba(244, 248, 254, 0.72);
   border-color: rgba(168, 184, 206, 0.42);
+}
+
+/* ==================== macOS 原生透明融合标题栏交通灯安全区（仅 macOS .app 原生窗口生效） ==================== */
+html.platform-macos-native .am-shell {
+  padding-top: 38px;
+}
+html.platform-macos-native .floating-brand-btn {
+  top: 44px;
+}
+html.platform-macos-native .imm-top-bar {
+  padding-top: 40px;
+}
+html.platform-macos-native .showcase-topbar {
+  padding-top: 22px;
+}
+html.platform-macos-native .am-modal-bg.am-modal-top {
+  padding-top: clamp(38px, 6vh, 62px);
 }
 
 
