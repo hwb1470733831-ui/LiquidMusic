@@ -501,8 +501,8 @@ def start_batch_enrich_task(
                 _BATCH_TASKS[tid_task]["updated_at"] = time.time()
             try:
                 cov = None
-                if not tr.get("has_cover"):
-                    cov = fetch_cover_fn(tr, force=False)
+                if not tr.get("has_cover") or tr.get("cover_is_landscape"):
+                    cov = fetch_cover_fn(tr, force=bool(tr.get("cover_is_landscape")))
                 lrc = fetch_lyrics_fn(tr, force=False)
                 return "ok", tr, bool(cov), bool(lrc), ""
             except Exception as e:
@@ -661,6 +661,7 @@ def calculate_cache_stats(cache_dir: Path) -> dict:
     # 封面缓存仅包含自动抽取/联网获取的 covers 与 auto_covers，绝不包含用户自定义 custom_covers！
     cov1_b, cov1_c = _dir_size_and_count(cache_dir / "covers")
     cov2_b, cov2_c = _dir_size_and_count(cache_dir / "auto_covers")
+    cov3_b, cov3_c = _dir_size_and_count(cache_dir / "generated_covers")
     # 歌词缓存仅包含自动缓存的 *.lrc / *.miss，绝不包含用户手动编辑的 *.custom.lrc！
     lrc_b, lrc_c = _dir_size_and_count(
         cache_dir / "lyrics",
@@ -669,10 +670,10 @@ def calculate_cache_stats(cache_dir: Path) -> dict:
 
     return {
         "transcode": {"bytes": trans_bytes, "count": trans_cnt},
-        "covers": {"bytes": cov1_b + cov2_b, "count": cov1_c + cov2_c},
+        "covers": {"bytes": cov1_b + cov2_b + cov3_b, "count": cov1_c + cov2_c + cov3_c},
         "lyrics": {"bytes": lrc_b, "count": lrc_c},
-        "total_bytes": trans_bytes + cov1_b + cov2_b + lrc_b,
-        "total_count": trans_cnt + cov1_c + cov2_c + lrc_c,
+        "total_bytes": trans_bytes + cov1_b + cov2_b + cov3_b + lrc_b,
+        "total_count": trans_cnt + cov1_c + cov2_c + cov3_c + lrc_c,
     }
 
 
@@ -707,6 +708,7 @@ def clear_cache_safe(cache_dir: Path, scopes: list[str]) -> dict:
     if "covers" in selected:
         _purge(cache_dir / "covers")
         _purge(cache_dir / "auto_covers")
+        _purge(cache_dir / "generated_covers")
     if "lyrics" in selected:
         _purge(cache_dir / "lyrics", filter_fn=lambda f: not f.name.lower().endswith(".custom.lrc"))
 

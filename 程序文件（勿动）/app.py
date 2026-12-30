@@ -23,8 +23,9 @@ sys.dont_write_bytecode = True
 os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 os.environ.setdefault("PYTHONUTF8", "1")
 
-ROOT = Path(__file__).resolve().parent
-if str(ROOT) not in sys.path:
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+ROOT = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).resolve().parent
+if not IS_FROZEN and str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core import __version__ as APP_VERSION  # noqa: E402
@@ -102,9 +103,6 @@ def _find_app_browser() -> str | None:
 def _launch_desktop_app(port: int) -> None:
     running_port = _find_running_port(port, allow_upgrade=True)
     if running_port is None:
-        py_dir = Path(sys.executable).parent
-        pyw = py_dir / "pythonw.exe"
-        exe = str(pyw if (os.name == "nt" and pyw.exists()) else sys.executable)
         env = os.environ.copy()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         env["PYTHONUTF8"] = "1"
@@ -114,8 +112,15 @@ def _launch_desktop_app(port: int) -> None:
             log_file = open(CACHE_DIR / "startup.log", "ab")
         except Exception:
             log_file = None
+        if IS_FROZEN:
+            cmd = [sys.executable, "--web", "--no-browser", "--quiet", f"--port={port}"]
+        else:
+            py_dir = Path(sys.executable).parent
+            pyw = py_dir / "pythonw.exe"
+            exe = str(pyw if (os.name == "nt" and pyw.exists()) else sys.executable)
+            cmd = [exe, "-B", str(ROOT / "app.py"), "--web", "--no-browser", "--quiet", f"--port={port}"]
         subprocess.Popen(
-            [exe, "-B", str(ROOT / "app.py"), "--web", "--no-browser", "--quiet", f"--port={port}"],
+            cmd,
             cwd=str(ROOT),
             env=env,
             stdout=log_file or subprocess.DEVNULL,

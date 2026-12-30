@@ -62,6 +62,11 @@ GUEST_STATIC_EXACT = {
     "/shelf.js",
     "/lyrics.js",
     "/share.js",
+    "/organizer.js",
+    "/preview.js",
+    "/playback_pro.js",
+    "/voice_assistant.js",
+    "/visualizer.js",
     "/selection.js",
     "/motion.js",
     "/i18n.js",
@@ -76,13 +81,18 @@ GUEST_API_GET_EXACT = {
     "/api/library",
     "/api/tracks",
     "/api/playlists",
+    "/api/remote/state",
 }
 
 GUEST_API_GET_PREFIXES = (
     "/locales/",
+    "/covers/",
+    "/api/covers/default/custom",
     "/api/stream/",
     "/api/cover/",
     "/api/lyrics/",
+    "/api/waveform/",
+    "/api/loudness/",
 )
 
 

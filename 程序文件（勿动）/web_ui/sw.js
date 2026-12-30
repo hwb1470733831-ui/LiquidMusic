@@ -1,4 +1,4 @@
-const CACHE_NAME = 'liquidmusic-shell-v303';
+const CACHE_NAME = 'liquidmusic-shell-v320';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

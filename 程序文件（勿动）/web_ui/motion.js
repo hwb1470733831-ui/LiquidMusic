@@ -158,11 +158,12 @@
       motionState.discLastTs = now;
 
       const target = motionState.discTargetVelocity;
-      const accel = target > motionState.discVelocity ? 34.0 : 28.0; // 加速 ~0.58s，减速 ~0.71s
-      if (motionState.discVelocity < target) {
-        motionState.discVelocity = Math.min(target, motionState.discVelocity + accel * dt);
-      } else if (motionState.discVelocity > target) {
-        motionState.discVelocity = Math.max(target, motionState.discVelocity - accel * dt);
+      // 物理惯性阻尼：播放启动顺滑扭力提速，暂停呈自然唱盘惯性滑停并精确保留角度
+      const rate = target > motionState.discVelocity ? 3.2 : 2.1;
+      const factor = 1 - Math.exp(-rate * dt);
+      motionState.discVelocity += (target - motionState.discVelocity) * factor;
+      if (Math.abs(target - motionState.discVelocity) < 0.08) {
+        motionState.discVelocity = target;
       }
 
       if (motionState.discVelocity > 0.01) {
@@ -256,14 +257,86 @@
     ind.style.transform = `translate3d(0, ${active.offsetTop}px, 0)`;
   }
 
-  // ---------- 电脑鼠标悬停进度条时间预览 ----------
+  // ---------- 电脑鼠标悬停 / 拖动进度条：时间 + 真实音频波形预览 ----------
+  let activeWaveformPeaks = null;
+  const sliderPreviewRegistry = new Set();
+
+  function setSliderWaveform(peaks) {
+    activeWaveformPeaks = Array.isArray(peaks) && peaks.length >= 16 ? peaks : null;
+    sliderPreviewRegistry.forEach((redraw) => redraw());
+  }
+
+  function drawMiniWaveform(canvas, peaks, ratio) {
+    if (!canvas || !peaks || !peaks.length) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = 132;
+    const h = 28;
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const bars = 44;
+    const step = peaks.length / bars;
+    const gap = 1.2;
+    const barW = Math.max(1.4, (w - gap * (bars - 1)) / bars);
+    const cursorX = ratio * w;
+
+    for (let i = 0; i < bars; i++) {
+      const start = Math.floor(i * step);
+      const end = Math.max(start + 1, Math.floor((i + 1) * step));
+      let sum = 0;
+      for (let j = start; j < end; j++) sum += peaks[j] || 0.1;
+      const amp = Math.max(0.1, Math.min(1, sum / (end - start)));
+      const bh = Math.max(3, amp * (h - 4));
+      const x = i * (barW + gap);
+      const y = (h - bh) * 0.5;
+      const isBefore = x + barW * 0.5 <= cursorX;
+      ctx.fillStyle = isBefore ? 'rgba(96, 165, 250, 0.96)' : 'rgba(255, 255, 255, 0.36)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, barW, bh, 1.2);
+      else ctx.rect(x, y, barW, bh);
+      ctx.fill();
+    }
+
+    // 游标细光针
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(Math.max(0, Math.min(w - 1.5, cursorX - 0.75)), 1, 1.5, h - 2);
+  }
+
   function attachSliderHoverPreview(sliderEl, getDurationFn, fmtTimeFn) {
     if (!sliderEl || sliderEl.dataset.hoverPreviewBound === '1') return;
     sliderEl.dataset.hoverPreviewBound = '1';
     const tip = document.createElement('div');
     tip.className = 'slider-hover-tip';
     tip.setAttribute('aria-hidden', 'true');
+    const wfCanvas = document.createElement('canvas');
+    wfCanvas.className = 'slider-wf-canvas';
+    wfCanvas.width = 132;
+    wfCanvas.height = 28;
+    wfCanvas.hidden = true;
+    const timeSpan = document.createElement('span');
+    timeSpan.className = 'slider-tip-time';
+    tip.appendChild(wfCanvas);
+    tip.appendChild(timeSpan);
     sliderEl.appendChild(tip);
+
+    let lastRatio = 0;
+    const redraw = () => {
+      if (activeWaveformPeaks && activeWaveformPeaks.length >= 16) {
+        wfCanvas.hidden = false;
+        tip.classList.add('has-waveform');
+        drawMiniWaveform(wfCanvas, activeWaveformPeaks, lastRatio);
+      } else {
+        wfCanvas.hidden = true;
+        tip.classList.remove('has-waveform');
+      }
+    };
+    sliderPreviewRegistry.add(redraw);
 
     const updateTip = (clientX) => {
       const dur = getDurationFn();
@@ -273,11 +346,16 @@
       }
       const rect = sliderEl.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-      tip.textContent = fmtTimeFn(ratio * dur);
-      tip.style.left = `${(ratio * 100).toFixed(2)}%`;
+      lastRatio = ratio;
+      timeSpan.textContent = fmtTimeFn(ratio * dur);
+      const halfTip = activeWaveformPeaks ? 74 : 26;
+      const clampedPx = Math.max(halfTip, Math.min(rect.width - halfTip, ratio * rect.width));
+      tip.style.left = `${clampedPx.toFixed(1)}px`;
+      redraw();
       tip.classList.add('show');
     };
 
+    sliderEl.addEventListener('pointerdown', (e) => updateTip(e.clientX));
     sliderEl.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch' && !sliderEl.classList.contains('dragging')) return;
       updateTip(e.clientX);
@@ -287,6 +365,99 @@
     });
     sliderEl.addEventListener('pointerup', () => tip.classList.remove('show'));
     sliderEl.addEventListener('pointercancel', () => tip.classList.remove('show'));
+  }
+
+  // ---------- 下载入库自动归架飞入动画（自动批量合并） ----------
+  let arrivalQueue = [];
+  let arrivalFlushTimer = null;
+
+  function animateShelfArrival(tracks, sourceEl = null) {
+    if (effectiveMotionLevel() === 'off') return;
+    const list = Array.isArray(tracks) ? tracks.filter(Boolean) : (tracks ? [tracks] : []);
+    if (!list.length) return;
+    arrivalQueue.push({ tracks: list, sourceEl });
+    clearTimeout(arrivalFlushTimer);
+    arrivalFlushTimer = setTimeout(() => {
+      const batches = arrivalQueue.splice(0);
+      const merged = [];
+      let anchor = null;
+      batches.forEach((b) => {
+        b.tracks.forEach((tr) => merged.push(tr));
+        if (!anchor && b.sourceEl && b.sourceEl.isConnected) anchor = b.sourceEl;
+      });
+      if (!merged.length) return;
+      runShelfArrivalFlight(merged, anchor);
+    }, 360);
+  }
+
+  function runShelfArrivalFlight(tracks, sourceEl) {
+    const first = tracks[0];
+    const count = tracks.length;
+    const coverSrc =
+      LM.ctx && LM.ctx.resolveTrackCoverUrl ? LM.ctx.resolveTrackCoverUrl(first) : '/covers/liquid.webp?v=320';
+
+    // 起点：优先取点击按钮/搜索弹窗中心，否则取页面上方
+    let startX = window.innerWidth * 0.5;
+    let startY = Math.min(180, window.innerHeight * 0.24);
+    const smartModal = document.getElementById('smart-modal-card');
+    if (sourceEl && sourceEl.isConnected) {
+      const r = sourceEl.getBoundingClientRect();
+      if (r.width > 4 && r.height > 4) {
+        startX = r.left + r.width * 0.5;
+        startY = r.top + r.height * 0.5;
+      }
+    } else if (smartModal && !smartModal.closest('.am-modal-bg')?.hidden) {
+      const r = smartModal.getBoundingClientRect();
+      startX = r.left + r.width * 0.5;
+      startY = r.top + r.height * 0.42;
+    }
+
+    // 终点：若唱片架可见则直飞聚焦琉璃盒，否则飞往左侧栏「唱片架」导航图标
+    const focusedCase = document.querySelector('.crystal-card.is-focused .crystal-case');
+    const shelfNav = document.querySelector('.side-item[data-view="recent"]');
+    const targetEl = (focusedCase && focusedCase.offsetParent ? focusedCase : shelfNav);
+    if (!targetEl) return;
+    const tr = targetEl.getBoundingClientRect();
+    const endX = tr.left + tr.width * 0.5;
+    const endY = tr.top + tr.height * 0.5;
+
+    const flyer = document.createElement('div');
+    flyer.className = 'shelf-arrival-flyer';
+    flyer.innerHTML = `
+      <div class="saf-case">
+        <img src="${coverSrc}" alt="" />
+        ${count > 1 ? `<span class="saf-badge">+${count}</span>` : ''}
+      </div>
+    `;
+    flyer.style.left = `${startX - 42}px`;
+    flyer.style.top = `${startY - 38}px`;
+    document.body.appendChild(flyer);
+
+    const dx = endX - startX;
+    const dy = endY - startY;
+    const midX = dx * 0.46;
+    const midY = Math.min(dy * 0.32, -56);
+
+    const anim = flyer.animate(
+      [
+        { transform: 'translate3d(0px, 0px, 0) scale(0.75) rotate(-6deg)', opacity: 0 },
+        { transform: 'translate3d(0px, -12px, 0) scale(1.06) rotate(2deg)', opacity: 1, offset: 0.16 },
+        { transform: `translate3d(${midX.toFixed(1)}px, ${midY.toFixed(1)}px, 0) scale(0.92) rotate(-8deg)`, opacity: 1, offset: 0.55 },
+        { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${focusedCase ? 1.05 : 0.32}) rotate(0deg)`, opacity: 0.15 },
+      ],
+      {
+        duration: effectiveMotionLevel() === 'lite' ? 520 : 760,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'forwards',
+      }
+    );
+    anim.onfinish = () => {
+      flyer.remove();
+      targetEl.classList.remove('shelf-arrival-pulse');
+      void targetEl.offsetWidth;
+      targetEl.classList.add('shelf-arrival-pulse');
+      setTimeout(() => targetEl.classList.remove('shelf-arrival-pulse'), 620);
+    };
   }
 
   // ---------- 异步操作按钮防重锁 + 固定宽度防抖动 + 成败状态反馈 ----------
@@ -365,6 +536,8 @@
     closePanelAnimated,
     syncSidebarNavIndicator,
     attachSliderHoverPreview,
+    setSliderWaveform,
+    animateShelfArrival,
     guardAction,
     pulseTrackTransition,
     pulseFavoriteButton,

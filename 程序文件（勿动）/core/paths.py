@@ -17,17 +17,45 @@ from pathlib import Path
 # 彻底禁止在程序目录生成杂乱的 __pycache__ 文件夹
 sys.dont_write_bytecode = True
 
-# 程序文件所在目录（默认位于 LiquidMusic/程序文件（勿动）/）
-APP_ROOT = Path(__file__).resolve().parent.parent
-# 兼容两种布局：外层小白极简根目录 或 独立源码根目录
-if APP_ROOT.name == "程序文件（勿动）" or (APP_ROOT.parent / "双击启动音乐.bat").exists():
-    USER_ROOT = APP_ROOT.parent
+# 程序文件所在目录（兼容源码运行与 PyInstaller 独立打包运行）
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+if IS_FROZEN:
+    EXE_DIR = Path(sys.executable).resolve().parent
+    APP_ROOT = Path(getattr(sys, "_MEIPASS", EXE_DIR)).resolve()
+    # 便携版目录存在 .portable 标记，或位于非 Program Files 的可写目录且自带「我的音乐库」
+    _exe_low = str(EXE_DIR).lower()
+    _pf_roots = [
+        str(Path(p).resolve()).lower()
+        for p in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"))
+        if p
+    ]
+    _local_programs = (
+        str((Path(os.environ["LOCALAPPDATA"]).resolve() / "Programs")).lower()
+        if os.environ.get("LOCALAPPDATA")
+        else ""
+    )
+    if _local_programs:
+        _pf_roots.append(_local_programs)
+    _in_program_files = any(_exe_low.startswith(r) for r in _pf_roots)
+    if (EXE_DIR / ".portable").exists():
+        USER_ROOT = EXE_DIR
+    elif _in_program_files:
+        USER_ROOT = Path.home() / "Music" / "LiquidMusic"
+    else:
+        USER_ROOT = EXE_DIR
+    PROJECT_ROOT = EXE_DIR
+    WEB_UI_DIR = (EXE_DIR / "web_ui") if (EXE_DIR / "web_ui").exists() else (APP_ROOT / "web_ui")
+    BIN_DIR = (EXE_DIR / "bin") if (EXE_DIR / "bin").exists() else (APP_ROOT / "bin")
 else:
-    USER_ROOT = APP_ROOT
-
-PROJECT_ROOT = APP_ROOT
-WEB_UI_DIR = APP_ROOT / "web_ui"
-BIN_DIR = APP_ROOT / "bin"
+    APP_ROOT = Path(__file__).resolve().parent.parent
+    # 兼容两种布局：外层小白极简根目录 或 独立源码根目录
+    if APP_ROOT.name == "程序文件（勿动）" or (APP_ROOT.parent / "双击启动音乐.bat").exists():
+        USER_ROOT = APP_ROOT.parent
+    else:
+        USER_ROOT = APP_ROOT
+    PROJECT_ROOT = APP_ROOT
+    WEB_UI_DIR = APP_ROOT / "web_ui"
+    BIN_DIR = APP_ROOT / "bin"
 
 
 def _mark_hidden_windows(path: Path) -> None:

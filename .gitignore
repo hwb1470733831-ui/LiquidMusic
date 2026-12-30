@@ -28,9 +28,10 @@ BBDown*
 ffmpeg*
 ffprobe*
 
-# 构建与发布产物
+# 构建与发布产物与临时视觉验收截图
 dist/
 release/
+experiments/*/evidence/
 *.zip
 *.sha256
 

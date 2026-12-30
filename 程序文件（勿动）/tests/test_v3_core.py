@@ -463,6 +463,101 @@ class LiquidMusicV3CoreTests(unittest.TestCase):
             self.assertEqual(task2["status"], "error")
             self.assertIn("模拟音源不可用", task2["error"])
 
+    def test_11_candidate_title_parsing_and_lyric_search_accuracy(self):
+        """验证歌词搜歌不再张冠李戴，按所选候选精准解析歌名与歌手。"""
+        cases = [
+            ("【Hi-Res无损】《辞九门回忆-邓寓君(等什么君)》| “百听不厌的古风...", "浮笙音乐馆", "辞九门回忆", "邓寓君(等什么君)"),
+            ("【无损音质】等什么君(邓寓君)《辞九门回忆》4K画质 「戏子多秋 可怜一处...", "索性自挂东南枝", "辞九门回忆", "等什么君(邓寓君)"),
+            ("辞九门回忆 - 邓寓君【真·Hi-Res无损音质】", "道不出当时年少", "辞九门回忆", "邓寓君"),
+            ("王唯旖《舍得（《双世宠妃》片尾曲）》百万豪装录音棚大声听", "JLRS-LeoFM", "舍得", "王唯旖"),
+        ]
+        for raw_t, up, exp_t, exp_a in cases:
+            got_t, got_a = extractor.parse_candidate_title(raw_t, up)
+            self.assertEqual(got_t, exp_t, f"解析歌名不符: {raw_t} -> {got_t}")
+            self.assertEqual(got_a, exp_a, f"解析歌手不符: {raw_t} -> {got_a}")
+
+        # 模拟搜歌词“戏子多秋”：候选共识为《辞九门回忆》，提取时必须按所选候选传入《辞九门回忆》而非搜索词
+        fake_cands = [
+            {"title": "【Hi-Res无损】《辞九门回忆-邓寓君(等什么君)》| 古风", "uploader": "浮笙音乐馆", "url": "https://b23.tv/1"},
+            {"title": "辞九门回忆 - 邓寓君【真·Hi-Res无损音质】", "uploader": "道不出当时年少", "url": "https://b23.tv/2"},
+        ]
+        with mock.patch.object(extractor, "search_public_sources", return_value=fake_cands), \
+             mock.patch.object(extractor, "lookup_itunes_track_meta", side_effect=lambda t, a="", strict=True: {"title": "辞九门回忆", "artist": "邓寓君(等什么君)", "cover_url": "https://example.com/cijm.jpg"} if "辞九门回忆" in t else None):
+            resolved = srv._smart_resolve_query("戏子多秋", source="bilibili")
+            self.assertEqual(resolved["meta"]["title"], "辞九门回忆")
+            self.assertEqual(resolved["meta"]["artist"], "邓寓君(等什么君)")
+            self.assertEqual(resolved["candidates"][0]["parsed_title"], "辞九门回忆")
+
+            captured_ov = {}
+
+            def _capture_extract(model, raw_text, override_meta=None, **kwargs):
+                captured_ov.update(override_meta or {})
+                return [{"ok": False, "error": "dry_run"}]
+
+            import time as _t
+            with mock.patch.object(extractor, "process_url", side_effect=_capture_extract):
+                st, res, _ = self._req(
+                    "POST",
+                    "/api/extract",
+                    {
+                        "text": "https://b23.tv/1",
+                        "candidate_title": fake_cands[0]["title"],
+                        "candidate_uploader": fake_cands[0]["uploader"],
+                    },
+                )
+                self.assertEqual(st, 202)
+                tid = res["task"]["id"]
+                for _ in range(30):
+                    _, tk, _ = self._req("GET", f"/api/tasks/{tid}")
+                    if tk["status"] != "running":
+                        break
+                    _t.sleep(0.05)
+            self.assertEqual(captured_ov.get("title"), "辞九门回忆")
+            self.assertEqual(captured_ov.get("artist"), "邓寓君(等什么君)")
+            self.assertEqual(captured_ov.get("cover_url"), "https://example.com/cijm.jpg")
+
+    def test_12_cover_landscape_detection_and_official_cover_api(self):
+        """验证版本后缀剥离、16:9 横屏截图识别、歌词金句提取与多源官方封面搜索接口。"""
+        from PIL import Image
+        from core import media
+
+        ct, ca = extractor.strip_version_tags("青衣(DJ阿泽版)", "草帽酱、DJ 阿泽")
+        self.assertEqual(ct, "青衣")
+        self.assertEqual(ca, "草帽酱")
+
+        ct2, _ = extractor.strip_version_tags("《崩坏：星穹铁道》EP：「拂晓」", "崩坏星穹铁道")
+        self.assertEqual(ct2, "拂晓")
+
+        # 繁简归一化 + 歌手/IP 强一致性：米哈游《拂晓》必须匹配 HOYO-MiX《拂曉》并拒收无关歌手 王忆灵《枯萎颂》
+        aliases = extractor._expand_artist_aliases("《崩坏：星穹铁道》EP：「拂晓」", "崩坏星穹铁道")
+        self.assertIn("HOYO-MiX", aliases)
+        sc_right = extractor._score_official_match(
+            "拂晓", "崩坏星穹铁道", "拂曉", "HOYO-MiX & NIDA", cand_album="崩壞:星穹鐵道 - 洞穴寓言(中篇)", artist_aliases=aliases
+        )
+        sc_wrong = extractor._score_official_match(
+            "拂晓", "崩坏星穹铁道", "拂晓", "王忆灵", cand_album="枯萎颂", artist_aliases=aliases
+        )
+        self.assertGreaterEqual(sc_right, 130.0)
+        self.assertEqual(sc_wrong, 0.0)
+
+        land_img = _TEST_TMP_ROOT / "test_16x9.jpg"
+        sq_img = _TEST_TMP_ROOT / "test_1x1.jpg"
+        Image.new("RGB", (640, 360), (40, 80, 120)).save(land_img, format="JPEG")
+        Image.new("RGB", (600, 600), (40, 80, 120)).save(sq_img, format="JPEG")
+        self.assertTrue(media.is_landscape_image(land_img))
+        self.assertFalse(media.is_landscape_image(sq_img))
+
+        lrc_sample = "[00:01.00] 作词：张三\n[00:03.00] 作曲：李四\n[00:10.50] 戏子多秋 可怜一处情深旧\n"
+        self.assertEqual(media.extract_lyric_snippet(lrc_sample), "戏子多秋 可怜一处情深旧")
+
+        fake_hits = [{"title": "辞九门回忆", "artist": "邓寓君", "album": "辞九门回忆", "cover_url": "https://example.com/1.jpg", "source": "Apple Music", "score": 130.0}]
+        with mock.patch.object(extractor, "search_official_covers", return_value=fake_hits):
+            st, res, _ = self._req("POST", "/api/covers/search", {"title": "辞九门回忆", "artist": "邓寓君"})
+            self.assertEqual(st, 200)
+            self.assertTrue(res["ok"])
+            self.assertEqual(len(res["covers"]), 1)
+            self.assertEqual(res["covers"][0]["source"], "Apple Music")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

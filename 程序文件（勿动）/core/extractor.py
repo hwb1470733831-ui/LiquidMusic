@@ -67,7 +67,7 @@ except Exception:
 BBDOWN_SELECT_PAGE = "1"
 TITLE_TIMEOUT = 120
 DOWNLOAD_TIMEOUT = 1800
-VERSION = "3.0.1"
+VERSION = "3.1.0"
 # =================================================
 
 _LOG_TLS = threading.local()
@@ -629,14 +629,16 @@ def _to_flac(
     artist: str = "",
     album: str = "",
     cover: Path | None = None,
-) -> None:
+) -> tuple[str, bool]:
     """
     输出带完整中文元数据与封面的最高无损 FLAC：
     - 源本来就是 FLAC 流时比特级直拷，绝不二次编码
     - 有损源无损封装为 FLAC
+    返回: (orig_codec, is_direct_lossless_copy)
     """
     ff = resolve_tool("ffmpeg") or "ffmpeg"
-    is_flac_stream = src.suffix.lower() == ".flac" or _audio_codec(src) == "flac"
+    orig_codec = (_audio_codec(src) or src.suffix.lstrip(".")).lower()
+    is_flac_stream = src.suffix.lower() == ".flac" or orig_codec == "flac"
     meta_args = _build_metadata_args(title=title, artist=artist, album=album)
     has_cover = bool(cover and cover.exists() and cover.stat().st_size > 256)
 
@@ -664,21 +666,23 @@ def _to_flac(
     # 优先：原生 FLAC 比特级直拷 + 写入标签（含封面）
     if is_flac_stream:
         if has_cover and _run_enc(["-c:a", "copy"], attach_cover=True):
-            return
+            return orig_codec or "flac", True
         if _run_enc(["-c:a", "copy"], attach_cover=False):
-            return
+            return orig_codec or "flac", True
         log("[封装] 直拷写入标签失败，改为重新无损封装")
 
     # 其次：无损封装为 FLAC + 写入标签（含封面）
     flac_enc = ["-c:a", "flac", "-compression_level", "0"]
     if has_cover and _run_enc(flac_enc, attach_cover=True):
-        return
+        return orig_codec, is_flac_stream
     if _run_enc(flac_enc, attach_cover=False):
-        return
+        return orig_codec, is_flac_stream
 
     # 终极兜底：如果本来就是 .flac 直接移动
     if src.suffix.lower() == ".flac":
         shutil.move(str(src), str(dst))
+        return orig_codec or "flac", True
+    return orig_codec, False
 
 
 def convert_audio_for_delivery(
@@ -787,8 +791,12 @@ def extract_lossless_audio(
 
             src = _pick_audio(temp_dir)
             if src:
-                _to_flac(src, final_flac, title=safe_name, artist=artist, album=album_name, cover=cover)
+                orig_codec, direct_copy = _to_flac(src, final_flac, title=safe_name, artist=artist, album=album_name, cover=cover)
                 if final_flac.exists() and final_flac.stat().st_size > 1024:
+                    try:
+                        (work_dir / ".orig_codec").write_text(f"{orig_codec}|{'copy' if direct_copy else 'repack'}\n", encoding="utf-8")
+                    except Exception:
+                        pass
                     return final_flac, cover
             log("[提取] BBDown 未取得音频，转用 yt-dlp 兜底...")
 
@@ -836,9 +844,13 @@ def extract_lossless_audio(
         if not ok or not src:
             raise RuntimeError("音频提取失败：请检查链接是否有效、是否为私密/会员视频，或浏览器 Cookie 状态。")
 
-        _to_flac(src, final_flac, title=safe_name, artist=artist, album=album_name, cover=cover)
+        orig_codec, direct_copy = _to_flac(src, final_flac, title=safe_name, artist=artist, album=album_name, cover=cover)
         if not final_flac.exists():
             raise RuntimeError("FLAC 封装失败（ffmpeg 未正确返回）。")
+        try:
+            (work_dir / ".orig_codec").write_text(f"{orig_codec}|{'copy' if direct_copy else 'repack'}\n", encoding="utf-8")
+        except Exception:
+            pass
         return final_flac, cover
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -878,6 +890,18 @@ def _write_source_info(
     segments_count: int = 0,
 ):
     info_path = work_dir / "source_info.txt"
+    orig_codec = ""
+    direct_mode = ""
+    marker = work_dir / ".orig_codec"
+    if marker.exists():
+        try:
+            raw_m = marker.read_text(encoding="utf-8").strip()
+            parts = raw_m.split("|", 1)
+            orig_codec = parts[0].strip()
+            direct_mode = parts[1].strip() if len(parts) > 1 else ""
+            marker.unlink(missing_ok=True)
+        except Exception:
+            pass
     with open(info_path, "w", encoding="utf-8") as f:
         f.write(f"Title    : {title}\n")
         if raw_title and raw_title != title:
@@ -888,6 +912,8 @@ def _write_source_info(
         f.write(f"Platform : {work_dir.parent.name}\n")
         f.write(f"Archived : {datetime.now().isoformat(timespec='seconds')}\n")
         f.write(f"Audio    : {audio_path.name} ({audio_path.stat().st_size / 1024 / 1024:.2f} MB)\n")
+        if orig_codec:
+            f.write(f"OrigCodec: {orig_codec}{(' (' + direct_mode + ')') if direct_mode else ''}\n")
         f.write(f"Probe    : {_probe_audio(audio_path)}\n")
         f.write(f"Segments : {segments_count}\n")
         f.write(f"Tool     : fast_audio_archiver v{VERSION} / model {Path(MODEL_SIZE).name}\n")
@@ -1023,6 +1049,389 @@ def _parse_og_from_url(url: str) -> tuple[str, str, str]:
     return title, desc, img
 
 
+_NOISE_BRACKET_RE = re.compile(
+    r"[【\[][^】\]]*(?:无损|Hi-?Res|FLAC|SQ|HQ|4K|HD|MV|PV|完整版|纯享|现场|Live|音频|歌单|推荐|循环|歌词|动态|音质|伴奏|翻唱|原唱|高音质|录音棚|黑胶|杜比|全景声|官方|Official|Audio|Lyrics|Music)[^】\]]*[】\]]",
+    re.I,
+)
+_NOISE_SUFFIX_RE = re.compile(
+    r"(?:\s*[|｜/]\s*.*$|\s*[“\"「『].*?[”\"」』].*$|\s*(?:4K画质|高清画质|高音质|无损音质|真·?Hi-?Res.*|百万豪装.*|8D环绕.*|完整版|纯享版|官方MV|Official\s+MV).*$)",
+    re.I,
+)
+_DJ_SPEED_RE = re.compile(r"\s*(?:dj\s*)?[\(（]?\s*0\.\d+x?\s*降速\s*[\)）]?|\s*dj版?", re.I)
+_GENERIC_UPLOADER_RE = re.compile(
+    r"(?:音乐馆|音乐台|音乐社|音乐站|音乐俱乐部|music|fm|radio|搬运|推荐|歌单|合集|无损|音质|剪辑|影视|官方频道|小站|电台|听歌|频道)",
+    re.I,
+)
+
+
+_TRAD_TO_SIMP = str.maketrans(
+    "曉壞鐵夢憶醬樂詞愛歲風雲飛龍鳳華國語書畫詩聽說讀寫開關門間時間長無為與從來進過還這點對會發經紀總給結絲線絕續紅綠藍黃銀銅鐵錦繡雙隻麗潔淨靜動變傳體優傷殘餘歸離別棄獨孤淚嘆歡喜憂傷懷戀願夢醒醉煙霧霜雪雨露電雷聲響韻調曲詞譜彈唱錄製輯選專單實錄現場版權免費歲月滄桑塵埃落盡曉暉晨曦暮靄蒼穹星辰銀河輪迴緣盡塵緣舊夢殘陽餘暉楓葉櫻花蘭草竹韻梅雪鶴鳴鳳簫劍俠江湖風華絕代傾城傾國紅顏薄命",
+    "晓坏铁梦忆酱乐词爱岁风云飞龙凤华国语书画诗听说读写开关门间时间长无为与从来进过还这点对会发经纪总给结丝线绝续红绿蓝黄银铜铁锦绣双只丽洁净静动变传体优伤残余归离别弃独孤泪叹欢喜忧伤怀恋愿梦醒醉烟雾霜雪雨露电雷声响韵调曲词谱弹唱录制辑选专单实录现场版权免费岁月沧桑尘埃落尽晓晖晨曦暮霭苍穹星辰银河轮回缘尽尘缘旧梦残阳余晖枫叶樱花兰草竹韵梅雪鹤鸣凤箫剑侠江湖风华绝代倾城倾国红颜薄命",
+)
+
+_IP_ARTIST_ALIASES: list[tuple[tuple[str, ...], list[str]]] = [
+    (("崩坏星穹铁道", "星穹铁道", "honkaistarrail"), ["HOYO-MiX", "崩坏星穹铁道", "星穹铁道", "Honkai"]),
+    (("原神", "genshin"), ["HOYO-MiX", "原神", "Genshin"]),
+    (("崩坏3", "崩坏三", "honkaiimpact"), ["HOYO-MiX", "崩坏3", "Honkai"]),
+    (("绝区零", "zenless"), ["HOYO-MiX", "Sān-Z", "三Z", "绝区零", "Zenless"]),
+    (("鸣潮", "wutheringwaves"), ["鸣潮", "库洛", "Wuthering", "Kuro"]),
+    (("明日方舟", "arknights"), ["塞壬唱片", "MSR", "Monster Siren", "明日方舟", "Arknights"]),
+]
+
+_COVER_OR_INST_RE = re.compile(r"(?:伴奏|纯音乐|instrumental|karaoke|和声伴奏|cover|翻唱|dj版|节奏版)", re.I)
+
+
+def _to_simplified_norm(s: str) -> str:
+    return (s or "").translate(_TRAD_TO_SIMP)
+
+
+def _norm_compare(s: str) -> str:
+    s2 = _to_simplified_norm(s)
+    return re.sub(r"[\s\-—–_·•.,，。!！?？'\"《》「」『』()（）\[\]【】:：]+", "", s2.lower())
+
+
+def _expand_artist_aliases(title: str, artist: str) -> list[str]:
+    """针对游戏原声/知名IP扩展官方发行厂牌别名（如 崩坏星穹铁道 -> HOYO-MiX）。"""
+    combined = _norm_compare(f"{title} {artist}")
+    out: list[str] = []
+    if artist:
+        out.append(artist.strip())
+    for triggers, aliases in _IP_ARTIST_ALIASES:
+        if any(_norm_compare(tr) in combined for tr in triggers):
+            for al in aliases:
+                if al not in out:
+                    out.append(al)
+    return out
+
+
+def _is_generic_uploader(name: str) -> bool:
+    s = (name or "").strip()
+    if not s or len(s) > 28:
+        return True
+    return bool(_GENERIC_UPLOADER_RE.search(s))
+
+
+def parse_candidate_title(raw_title: str, uploader: str = "") -> tuple[str, str]:
+    """
+    从 B 站 / YouTube / SoundCloud 候选视频标题中精准解析 (歌名, 歌手)。
+    示例：
+      - "【Hi-Res无损】《辞九门回忆-邓寓君(等什么君)》| “百听不厌的古风..." -> ("辞九门回忆", "邓寓君(等什么君)")
+      - "【无损音质】等什么君(邓寓君)《辞九门回忆》4K画质..." -> ("辞九门回忆", "等什么君(邓寓君)")
+      - "辞九门回忆 - 邓寓君【真·Hi-Res无损音质】" -> ("辞九门回忆", "邓寓君")
+      - "王唯旖《舍得（《双世宠妃》片尾曲）》百万豪装录音棚大声听" -> ("舍得", "王唯旖")
+    """
+    raw = (raw_title or "").strip()
+    if not raw:
+        return "", ""
+
+    # 1) 先清理常见营销方括号标签与竖线后的长简介
+    cleaned = _NOISE_BRACKET_RE.sub(" ", raw)
+    cleaned = re.sub(r"[【\[]\s*[】\]]", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+
+    title = ""
+    artist = ""
+
+    # 2) 优先提取最外层成对书名号 《...》（支持嵌套如 《舍得（《双世宠妃》片尾曲）》）
+    book_start = cleaned.find("《")
+    book_end = -1
+    if book_start != -1:
+        depth = 0
+        for idx in range(book_start, len(cleaned)):
+            ch = cleaned[idx]
+            if ch == "《":
+                depth += 1
+            elif ch == "》":
+                depth -= 1
+                if depth == 0:
+                    book_end = idx
+                    break
+    if book_start != -1 and book_end > book_start + 1:
+        inside = cleaned[book_start + 1 : book_end].strip()
+        before = cleaned[:book_start].strip(" -—–|｜·•:：")
+        after = cleaned[book_end + 1 :].strip(" -—–|｜·•:：")
+        # 去掉前缀里残留的方括号标签
+        before = re.sub(r"^[【\[][^】\]]+[】\]]\s*", "", before).strip(" -—–|｜·•:：")
+        after = _NOISE_SUFFIX_RE.sub("", after).strip(" -—–|｜·•:：")
+        after = re.sub(r"^[【\[][^】\]]+[】\]]\s*", "", after).strip(" -—–|｜·•:：")
+
+        # 书名号内自带 "歌名-歌手"（例如 《辞九门回忆-邓寓君(等什么君)》）
+        m_in = re.match(r"^([^—–\-]{1,36}?)\s*[-—–]\s*([^—–\-]{1,36})$", inside)
+        if m_in:
+            title = m_in.group(1).strip()
+            artist = m_in.group(2).strip()
+        else:
+            # 去掉书名号内部括号里的影视片尾曲说明，例如 舍得（《双世宠妃》片尾曲）
+            title = re.sub(r"[（(][^）)]*(?:片尾曲|主题曲|插曲|OST|原声|翻唱|Cover)[^）)]*[）)]", "", inside, flags=re.I).strip() or inside
+            if before and len(before) <= 26 and not _is_generic_uploader(before) and not re.search(r"[“\"「『]", before):
+                artist = before
+            elif after and len(after) <= 26 and not _is_generic_uploader(after) and not re.search(r"[“\"「『]", after):
+                artist = re.split(r"[\s|｜/，,]", after)[0].strip()
+    else:
+        # 3) 无书名号：去掉尾部引文/画质描述，按 " - " 或 "-" 切分歌名与歌手
+        base = _NOISE_SUFFIX_RE.sub("", cleaned).strip(" -—–|｜·•")
+        base = re.sub(r"^[【\[][^】\]]+[】\]]\s*", "", base).strip(" -—–|｜·•")
+        base_no_dj = _DJ_SPEED_RE.sub("", base).strip(" -—–|｜·•")
+        parts = re.split(r"\s+[-—–]\s+|\s*[|｜]\s*", base_no_dj, maxsplit=1)
+        if len(parts) < 2:
+            parts = re.split(r"\s*[-—–]\s*", base_no_dj, maxsplit=1)
+        if len(parts) == 2 and parts[0].strip() and parts[1].strip():
+            p1, p2 = parts[0].strip(), parts[1].strip()
+            # 清理歌手字段后面可能粘着的附加说明
+            p2 = re.split(r"\s+(?:4K|HD|MV|Live|完整版|纯享|无损|Hi-?Res)", p2, maxsplit=1, flags=re.I)[0].strip()
+            title, artist = p1, p2
+        else:
+            title = base_no_dj or base
+
+    title = _DJ_SPEED_RE.sub("", title).strip(" -—–|｜·•《》「」\"'")
+    artist = artist.strip(" -—–|｜·•《》「」\"'")
+    if len(artist) > 30:
+        artist = ""
+    if not artist and uploader and not _is_generic_uploader(uploader):
+        artist = uploader.strip()
+    return title, artist
+
+
+_VERSION_PAREN_RE = re.compile(
+    r"[（(][^）)]*(?:DJ|阿泽|降速|加速|版|翻唱|Cover|Remix|Live|现场|伴奏|纯享|完整|高音质|无损|片尾曲|主题曲|插曲|OST|原声|0\.\d+x|1\.\d+x|8D|环绕)[^）)]*[）)]",
+    re.I,
+)
+
+
+def strip_version_tags(title: str, artist: str = "") -> tuple[str, str]:
+    """剥离 (DJ阿泽版)、0.9x降速、片尾曲 等修饰后缀，还原最适合查官方专辑封面与原歌词的干净 (原曲名, 原唱)。"""
+    t = (title or "").strip()
+    a = (artist or "").strip()
+    if a in ("B站", "抖音", "TikTok", "其它", "提取归档", "本地导入", "01_B站", "04_其它"):
+        a = ""
+    # 若标题本身含 "歌名 - 歌手" 且清理后括号为空（如 "青衣 () - 草帽酱"）
+    m_corner = re.search(r"「([^「」]{1,36})」", t)
+    if m_corner and ("EP" in t.upper() or "PV" in t.upper() or "OST" in t.upper() or "《" in t):
+        t = m_corner.group(1).strip()
+    t = _NOISE_BRACKET_RE.sub(" ", t)
+    t = _VERSION_PAREN_RE.sub(" ", t)
+    t = _DJ_SPEED_RE.sub(" ", t)
+    t = re.sub(r"[（(]\s*[）)]", " ", t)
+    # 若标题形如 "青衣 - 草帽酱"，把后面自带的歌手拆出来
+    m_dash = re.match(r"^([^—–\-]{1,32}?)\s*[-—–]\s*([^—–\-]{1,24})$", t.strip())
+    if m_dash:
+        left_t, right_a = m_dash.group(1).strip(), m_dash.group(2).strip()
+        if left_t and right_a and not _is_generic_uploader(right_a):
+            t = left_t
+            if not a or _is_generic_uploader(a) or "音樂" in a or "音乐" in a:
+                a = right_a
+    t = re.sub(r"[《》「」『』]", " ", t)
+    t = re.sub(r"\s+", " ", t).strip(" -—–|｜·•:：")
+
+    # 清理歌手里的 DJ / 混音搭档，保留主原唱（例如 "草帽酱、DJ 阿泽" -> "草帽酱"；"邓寓君(等什么君)" -> "邓寓君"）
+    a_clean = re.sub(r"[、,，/&+]\s*DJ[\s\S]*$", "", a, flags=re.I).strip()
+    a_clean = re.sub(r"^DJ\s*[^、,，/&+]+[、,，/&+]\s*", "", a_clean, flags=re.I).strip()
+    a_clean = re.sub(r"[（(][^）)]*[）)]", "", a_clean).strip()
+    if _is_generic_uploader(a_clean):
+        a_clean = ""
+    return t or (title or "").strip(), a_clean
+
+
+def _score_official_match(
+    q_title: str,
+    q_artist: str,
+    cand_title: str,
+    cand_artist: str,
+    cand_album: str = "",
+    artist_aliases: list[str] | None = None,
+    require_artist_when_known: bool = True,
+) -> float:
+    nt_q = _norm_compare(q_title)
+    nt = _norm_compare(cand_title)
+    # 兼容 "拂晓 Proi Proi" 或 "拂曉 (和聲伴奏)" 的主标题前缀匹配
+    nt_head = _norm_compare(re.split(r"[\(（\[【]", cand_title or "", maxsplit=1)[0])
+    if not nt_q or not nt:
+        return 0.0
+    if nt == nt_q or nt_head == nt_q:
+        score = 100.0
+    elif nt_q in nt and len(nt_q) >= 2 and (len(nt_q) / max(1, len(nt))) >= 0.45:
+        score = 86.0
+    elif nt in nt_q and len(nt) >= 2 and (len(nt) / max(1, len(nt_q))) >= 0.7:
+        score = 74.0
+    else:
+        return 0.0
+
+    # 校验歌手 / 专辑 IP 一致性，彻底防止同名不同歌手错配（如 崩坏星穹铁道《拂晓》错配成 王忆灵《拂晓》）
+    aliases = [a for a in (artist_aliases or ([q_artist] if q_artist else [])) if _norm_compare(a)]
+    cand_who = _norm_compare(f"{cand_artist} {cand_album}")
+    artist_matched = False
+    if aliases:
+        for al in aliases:
+            nal = _norm_compare(al)
+            if nal and len(nal) >= 2 and (nal in cand_who or (cand_artist and _norm_compare(cand_artist) in nal)):
+                artist_matched = True
+                break
+        if artist_matched:
+            score += 36.0
+        elif require_artist_when_known:
+            # 带有明确歌手或游戏 IP 时，如果候选的歌手和专辑都完全不沾边，直接拒绝！
+            return 0.0
+
+    # 优先原唱版，轻度降权伴奏/翻唱/DJ版
+    if _COVER_OR_INST_RE.search(cand_title or ""):
+        score -= 22.0
+    return score
+
+
+def search_official_covers(title: str, artist: str = "", limit: int = 6, strict: bool = True) -> list[dict]:
+    """
+    多源检索官方 1:1 高清原版专辑封面（Apple Music CN/TW/HK/US + Deezer + MusicBrainz）。
+    内置繁简归一化、知名游戏厂牌别名扩展（如 崩坏星穹铁道 -> HOYO-MiX）与歌手/IP 强一致性校验，
+    彻底杜绝同名异人错配。
+    """
+    clean_t, clean_a = strip_version_tags(title, artist)
+    if not clean_t:
+        return []
+    aliases = _expand_artist_aliases(title, clean_a)
+
+    query_pairs: list[tuple[str, str]] = []
+    # 如果识别出 HOYO-MiX 等官方厂牌别名，优先拿厂牌名查（命中率最高！）
+    for al in aliases[:2]:
+        if al and (clean_t, al) not in query_pairs:
+            query_pairs.append((clean_t, al))
+    if clean_a and (clean_t, clean_a) not in query_pairs:
+        query_pairs.append((clean_t, clean_a))
+    # 仅在没有明确歌手或非严格手选模式时才加裸歌名查询，但依然受强一致性校验保护
+    if not aliases or not strict:
+        query_pairs.append((clean_t, ""))
+
+    results: list[dict] = []
+    seen_urls: set[str] = set()
+
+    def _add_candidate(c_title: str, c_artist: str, c_album: str, c_url: str, src: str, base_bonus: float = 0.0) -> None:
+        if not c_url or c_url in seen_urls:
+            return
+        sc = _score_official_match(
+            clean_t,
+            clean_a,
+            c_title,
+            c_artist,
+            cand_album=c_album,
+            artist_aliases=aliases,
+            require_artist_when_known=strict,
+        )
+        if strict and sc < 72.0:
+            return
+        if not strict and sc <= 0:
+            return
+        seen_urls.add(c_url)
+        results.append(
+            {
+                "title": c_title or clean_t,
+                "artist": c_artist or clean_a,
+                "album": c_album or "",
+                "cover_url": c_url,
+                "source": src,
+                "score": round(sc + base_bonus, 1),
+            }
+        )
+
+    # 1) Apple Music / iTunes（TW / HK / CN / US：繁简归一化后 TW/HK 对华语与米哈游 OST 命中极稳）
+    for qt, qa in query_pairs[:3]:
+        term = f"{qt} {qa}".strip() if qa and qa not in qt else qt
+        for country in ("TW", "HK", "CN", "US"):
+            try:
+                api = (
+                    f"https://itunes.apple.com/search?term={urllib.parse.quote(term)}"
+                    f"&media=music&entity=song&limit=6&country={country}"
+                )
+                raw = _http_get_bytes(api, timeout=5.5, use_proxy=True)
+                items = (json.loads(raw.decode("utf-8", "ignore")).get("results") or [])
+                for it in items:
+                    u = it.get("artworkUrl100") or ""
+                    if not u:
+                        continue
+                    hi_u = re.sub(r"\d+x\d+bb\.", "600x600bb.", u)
+                    _add_candidate(
+                        (it.get("trackName") or "").strip(),
+                        (it.get("artistName") or "").strip(),
+                        (it.get("collectionName") or "").strip(),
+                        hi_u,
+                        "Apple Music",
+                        base_bonus=6.0 if country in ("CN", "TW", "HK") else 3.0,
+                    )
+                if len(results) >= limit and any(r["score"] >= 130 for r in results):
+                    break
+            except Exception:
+                continue
+        if len(results) >= limit and any(r["score"] >= 130 for r in results):
+            break
+
+    # 2) Deezer 公开接口（免 Key，官方 500x500 / 1000x1000 正方形专辑封面，对华语网络热歌极准）
+    if len(results) < limit:
+        for qt, qa in query_pairs[:3]:
+            term = f"{qt} {qa}".strip() if qa and qa not in qt else qt
+            try:
+                api = f"https://api.deezer.com/search?q={urllib.parse.quote(term)}&limit=6"
+                raw = _http_get_bytes(api, timeout=5.5, use_proxy=True)
+                items = (json.loads(raw.decode("utf-8", "ignore")).get("data") or [])
+                for it in items:
+                    alb = it.get("album") or {}
+                    u = alb.get("cover_xl") or alb.get("cover_big") or alb.get("cover_medium") or ""
+                    if not u:
+                        continue
+                    _add_candidate(
+                        (it.get("title") or "").strip(),
+                        ((it.get("artist") or {}).get("name") or "").strip(),
+                        (alb.get("title") or "").strip(),
+                        u,
+                        "Deezer",
+                        base_bonus=5.0,
+                    )
+                if len(results) >= limit:
+                    break
+            except Exception:
+                continue
+
+    # 3) MusicBrainz + Cover Art Archive（开源公益音乐数据库）
+    if len(results) < 2:
+        try:
+            q_art = aliases[0] if aliases else clean_a
+            mb_q = f'recording:"{clean_t}"' + (f' AND artist:"{q_art}"' if q_art else "")
+            mb_url = f"https://musicbrainz.org/ws/2/recording/?query={urllib.parse.quote(mb_q)}&fmt=json&limit=4"
+            raw = _http_get_bytes(mb_url, timeout=6.0, use_proxy=True)
+            recs = (json.loads(raw.decode("utf-8", "ignore")).get("recordings") or [])
+            for rec in recs:
+                r_title = (rec.get("title") or "").strip()
+                ac = rec.get("artist-credit") or []
+                r_artist = "".join((x.get("name") or "") + (x.get("joinphrase") or "") for x in ac if isinstance(x, dict)).strip()
+                for rel in (rec.get("releases") or [])[:2]:
+                    rel_id = rel.get("id")
+                    if not rel_id:
+                        continue
+                    caa_url = f"https://coverartarchive.org/release/{rel_id}/front-500"
+                    _add_candidate(r_title, r_artist, (rel.get("title") or "").strip(), caa_url, "MusicBrainz", base_bonus=1.0)
+                    if len(results) >= limit:
+                        break
+        except Exception:
+            pass
+
+    results.sort(key=lambda x: -x["score"])
+    return results[:limit]
+
+
+def lookup_itunes_track_meta(title: str, artist: str = "", strict: bool = True) -> dict | None:
+    """
+    多源查找官方 1:1 高清封面与标准歌名/歌手（Apple Music + Deezer + MusicBrainz）。
+    strict=True 时严格核验返回歌名相关性，避免把歌词或无关词错配成别的歌。
+    """
+    hits = search_official_covers(title, artist, limit=3, strict=strict)
+    if not hits:
+        return None
+    best = hits[0]
+    return {
+        "title": best["title"],
+        "artist": best["artist"],
+        "cover_url": best["cover_url"],
+        "source": best["source"],
+    }
+
+
 def parse_music_share_text(raw_text: str) -> dict:
     """
     解析音乐软件分享文案/链接（网易云/QQ音乐/酷狗/Spotify/Apple Music）或直接输入的歌名，
@@ -1092,25 +1501,13 @@ def parse_music_share_text(raw_text: str) -> dict:
 
     query = f"{title} {artist}".strip() if artist and artist not in title else title
 
-    # 4) 借公开 iTunes Search API 补齐 600x600 官方高清封面（若缺失）
+    # 4) 仅对确切分享链接或严格匹配歌名的查询补齐 iTunes 600x600 官方封面，防止歌词误匹配无关歌曲
     if query and not cover_url:
-        for country in ("CN", "US"):
-            try:
-                api = (
-                    f"https://itunes.apple.com/search?term={urllib.parse.quote(query)}"
-                    f"&media=music&entity=song&limit=3&country={country}"
-                )
-                raw = _http_get_bytes(api, timeout=6.0, use_proxy=True)
-                items = (json.loads(raw.decode("utf-8", "ignore")).get("results") or [])
-                if items:
-                    u = items[0].get("artworkUrl100") or ""
-                    if u:
-                        cover_url = re.sub(r"\d+x\d+bb\.", "600x600bb.", u)
-                    if not artist and items[0].get("artistName"):
-                        artist = items[0]["artistName"]
-                    break
-            except Exception:
-                continue
+        it_meta = lookup_itunes_track_meta(title, artist, strict=not bool(source_app))
+        if it_meta:
+            cover_url = it_meta.get("cover_url") or ""
+            if not artist and it_meta.get("artist"):
+                artist = it_meta["artist"]
 
     return {
         "title": title,
@@ -1119,6 +1516,7 @@ def parse_music_share_text(raw_text: str) -> dict:
         "query": query,
         "source_app": source_app,
         "is_music_share": bool(source_app),
+        "exact_match": bool(source_app),
         "raw_url": url,
     }
 
@@ -1355,14 +1753,17 @@ def process_url(
                     "artist": ov.get("artist") or "",
                     "thumbnail": ov.get("cover_url") or "",
                 }
+                authorized_cover_url = (ov.get("cover_url") or "").strip() if ov else ""
                 if ov and ov.get("title"):
                     zh_ov = translate_to_chinese(ov["title"])
                     meta["title"] = sanitize_filename(zh_ov, max_len=60)
                     meta["raw_title"] = ov["title"]
                 if ov and ov.get("artist"):
                     meta["artist"] = ov["artist"]
-                if ov and ov.get("cover_url"):
-                    meta["thumbnail"] = ov["cover_url"]
+
+                # 禁止将视频上传者频道名直接充当正式艺人
+                if meta.get("artist") and _is_generic_uploader(meta["artist"]):
+                    meta["artist"] = ""
 
                 title = meta["title"]
                 raw_title = meta["raw_title"]
@@ -1376,9 +1777,18 @@ def process_url(
                 work_dir.mkdir(parents=True, exist_ok=True)
                 log(f"[归档] 目录：{work_dir}")
 
-                cover = download_cover(meta.get("thumbnail", ""), work_dir, referer=url)
-                if cover:
-                    log("[封面] 已获取高清封面图 (cover.jpg)")
+                # 彻底取消视频缩略图自动充当正式专辑封面：仅在存在授权官方专辑封面 URL 时落盘并标记
+                cover = None
+                if authorized_cover_url:
+                    cover = download_cover(authorized_cover_url, work_dir, referer=url)
+                    if cover:
+                        try:
+                            (work_dir / ".cover_authorized").write_text(authorized_cover_url, encoding="utf-8")
+                        except Exception:
+                            pass
+                        log("[封面] 已获取授权官方专辑封面 (cover.jpg)")
+                else:
+                    log("[封面] 跳过视频缩略图，待后续按正式发行版本匹配授权专辑封面或使用 LiquidMusic 默认封面")
 
                 audio_file, cover = extract_lossless_audio(
                     url, platform, work_dir, title=title, artist=artist, cover=cover, page_num=page_num

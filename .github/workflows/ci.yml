@@ -53,4 +53,10 @@ jobs:
           print(f"Checked {len(files)} JavaScript files cleanly.")
 
       - name: Run isolated backend security & deletion unit tests
-        run: python -m unittest discover -s "程序文件（勿动）/tests" -p "test_*.py" -v
+        shell: python
+        run: |
+          import pathlib, subprocess, sys
+          tests = sorted((pathlib.Path("程序文件（勿动）") / "tests").glob("test_*.py"))
+          for t in tests:
+              print(f"=== Running {t.name} ===", flush=True)
+              subprocess.run([sys.executable, str(t), "-v"], check=True)

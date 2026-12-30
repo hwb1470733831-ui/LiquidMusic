@@ -6,18 +6,23 @@
 
 **A lightweight, refined, local-first lossless music player across desktop, tablet, and mobile.**
 
-[![Version](https://img.shields.io/badge/release-v3.0.1-111827?style=flat-square)](docs/RELEASE_NOTES_v3.0.1.md)
+[![Version](https://img.shields.io/badge/release-v3.1.0-111827?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb?style=flat-square)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.10%2B-0f766e?style=flat-square)](#run-from-source)
-[![Zero Framework](https://img.shields.io/badge/frontend-Vanilla%20HTML%2FCSS%2FJS-4f46e5?style=flat-square)](#architecture)
+[![Windows Installer](https://img.shields.io/badge/Windows-Setup.exe%20%7C%20Portable.zip-0f766e?style=flat-square)](#download--install-recommended-for-users)
+[![Zero Framework](https://img.shields.io/badge/frontend-Vanilla%20HTML%2FCSS%2FJS-4f46e5?style=flat-square)](#architecture--testing)
 
-[简体中文](README.md) · [English](README_EN.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[简体中文](README.md) · [English](README_EN.md) · [User Guide (ZH)](使用说明.html) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
 ---
 
-**LiquidMusic** is an open-source, local-first lossless audio player built with Python standard library + SQLite on the backend and pure vanilla HTML/CSS/JavaScript (PWA) on the frontend. No heavy desktop runtimes, no cloud lock-in, no complex setup — double-click to start on Windows and browse your music collection as a 3D transparent CD shelf across your computer, tablet, and phone.
+**LiquidMusic** is a local-first lossless music player across desktop, tablet, and mobile. No subscriptions, no cloud lock-in, and zero command-line setup for Windows users — run the one-click installer or portable package, browse your collection on a 3D transparent crystal CD shelf, enjoy real-time audio-reactive vinyl visuals and multi-version lyrics, control playback with a zero-key voice assistant (long-press Space), and share wirelessly via revocable QR codes.
+
+## Download & Install (Recommended for Users)
+
+- **Windows Installer (`LiquidMusic-Setup.exe`)**: One-click graphical wizard bundling Python runtime & FFmpeg with zero console windows and Start Menu / Desktop shortcuts. Uninstalling preserves your personal music library by default.
+- **Windows Portable (`LiquidMusic-Portable.zip`)**: Extract anywhere and double-click `LiquidMusic.exe`. Your music lives cleanly in `我的音乐库/` alongside the app.
 
 <div align="center">
   <img src="docs/screenshots/01_crystal_shelf_light.png" alt="LiquidMusic Crystal CD Shelf" width="100%" />
@@ -26,15 +31,13 @@
 
 ---
 
-## Key Features
+## Key Features (v3.1.0)
 
-- **Transparent Physical CD Shelf**: Angled 3D jewel-case browsing with wheel, drag, touch swipe, and long-press preview; Crystal Light & Obsidian Dark themes powered by circular-reveal View Transitions.
-- **Immersive Vinyl & Large Sleeve Player**: Smoothly expands from the floating dock, pairing a large album sleeve with a physics-accelerated spinning vinyl record and 60fps synced lyrics (LRC offset tuning, manual editor, square-cover toggle, and tablet StandBy clock).
-- **Local Lossless Library**: Supports `FLAC`, `WAV`, `ALAC`, `M4A`, `MP3`, `OGG`, `OPUS`, and `APE` across local folders and removable USB drives, with native lossless streaming (automatic lossless ALAC remux for iOS Safari) and batch format export.
-- **Batch Management & Safe Recycle-Bin Deletion**: Multi-select across all 9 views (`long-press` / `Ctrl` / `Shift` / `Ctrl+A`) with 13 batch actions. Deleting songs moves underlying local files to the OS Recycle Bin by default, smoothly advances playback when deleting the active track, protects shared folder covers and sibling audio files, and refuses silent permanent deletion on non-recyclable drives without explicit confirmation. "Remove from library only (keep local file)" remains available as a secondary action with one-click restore.
-- **Strict QR / LAN / Cross-Network Permission Isolation**: Built-in LAN QR sharing and optional encrypted HTTPS tunnel sharing use trusted backend loopback checks + expiring, rotatable, revocable `HttpOnly` sessions. **Guests are strictly read-only** (browse, search, play, lyrics, personal queue, optional download toggle) and cannot delete files, modify playlists/favorites/tags, scan drives, or alter host settings (`403 PERMISSION_DENIED`).
-- **Runtime i18n, Custom Typography & 10,000+ Track Performance**: Switch between **English, 简体中文, 日本語, 繁體中文** at runtime without interrupting playback; customizable UI and lyrics font stacks using local system fonts (zero external font CDNs); zero-dependency virtual scrolling renders 10,000 tracks in under 30ms.
-- **Zero-Friction Windows Startup**: Double-click `双击启动音乐.bat` to launch directly into a clean standalone app window.
+- **Crystal Turntable Prelude & 4-Stage Spatial Continuity**: Open into a minimalist transparent acrylic-lid vinyl turntable with real-time liquid glass ribbons and a mechanical tonearm synced to playback; click to smoothly unfold the symmetric **4+1+4 Mirrored CoverFlow Crystal Gallery**, browse per-artist Album Tracklists, and eject a spinning iridescent vinyl disc into a distraction-free, wave-free **Liquid Immersion** lyrics space.
+- **Obsidian Dark & Pearl Light Optical Themes**: Deep obsidian midnight palette paired with translucent Pearl glacier-mist light surfaces across every space including immersive playback.
+- **Verified Native Hi-Res Detection & Quality Picker Popover**: Tracks native stream codecs during extraction so genuine 24-bit/48kHz Hi-Res FLAC files automatically join the Hi-Res Lossless collection without mislabeling lossy repacks; dock quality pill displays refined English labels (`Hi-Res` / `Lossless` / `HQ 320k` / `192k`) with an interactive popover showing verified bit depth, sample rate, and bitrate before switching.
+- **Multi-Version Lyrics & Real Audio Waveform Preview**: Ranked LRCLIB matching with plain-text fallback, manual candidate picker modal, accurate offset/rate calibration, smooth centered vinyl layout when no lyrics exist, and real audio waveform hover/scrub preview.
+- **Lightweight Zero-Key Voice Assistant & Pro Playback Suite**: Long-press `Space` for bilingual CN/EN voice controls, ReplayGain / FFmpeg `ebur128` lossless loudness normalization, enhanced gapless playback, A-B loop, custom sleep timer, safe Recycle Bin deletion, and revocable QR sharing.
 
 ---
 

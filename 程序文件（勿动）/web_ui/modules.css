@@ -908,27 +908,43 @@ html.theme-fade-fallback .liquid-dock {
   transition: opacity var(--dur-panel) ease, transform var(--dur-panel) var(--ease-standard);
 }
 
-/* 进度条鼠标悬停预览气泡 */
+/* 进度条鼠标悬停 / 拖动预览气泡（支持真实音频波形画布） */
 .am-slider { position: relative; }
 .slider-hover-tip {
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 8px);
   left: 0;
   transform: translateX(-50%) translateY(4px);
-  padding: 3px 7px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
   font-size: 10.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  background: rgba(15, 23, 42, 0.9);
+  background: rgba(15, 23, 42, 0.92);
   color: #fff;
   pointer-events: none;
   opacity: 0;
   white-space: nowrap;
   z-index: 30;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.24);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
   transition: opacity 120ms ease, transform 120ms ease;
 }
+.slider-hover-tip.has-waveform {
+  padding: 6px 8px 5px;
+  border-radius: 10px;
+}
+.slider-wf-canvas {
+  display: block;
+  width: 132px;
+  height: 28px;
+}
+.slider-wf-canvas[hidden] { display: none; }
+.slider-tip-time { line-height: 1.1; }
 .slider-hover-tip.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);

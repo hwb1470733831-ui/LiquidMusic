@@ -42,11 +42,15 @@ os.environ.setdefault("PYTHONUTF8", "1")
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 from core import __version__ as APP_VERSION
+from core import art_cover as _art_cover
 from core import devices as _devices
 from core import extractor as core
 from core import library_ops as _lib_ops
 from core import media as _media
+from core import organizer as _organizer
 from core import paths as _paths
+from core import preview_stream as _preview
+from core import recognition as _rec
 from core import share_auth as _share_auth
 from core import storage as _storage
 
@@ -118,6 +122,17 @@ _FULL_SCAN_STATE: dict = {
     "message": "",
     "folders": [],
 }
+# 可选跨设备播放遥控状态机（默认关闭，需用户主动开启并凭 6 位配对码联动，零侵入独立播放）
+_REMOTE_LOCK = threading.Lock()
+_REMOTE_STATE: dict = {
+    "enabled": False,
+    "pair_code": "",
+    "host_device": "本机电脑",
+    "now_playing": None,
+    "updated_at": 0.0,
+    "commands": [],  # [{id, action, value, ts}]
+}
+_REMOTE_CMD_SEQ = 0
 _SERVER_REF: ThreadingHTTPServer | None = None
 
 
@@ -404,6 +419,82 @@ def _ocr_extract_music_from_image(img_bytes: bytes) -> dict:
     return {"query": detected_lines[0], "detected_lines": detected_lines, "quoted_title": ""}
 
 
+def _extract_source_key(url: str) -> str:
+    u = (url or "").strip()
+    if not u:
+        return ""
+    m_bv = re.search(r"(BV[0-9A-Za-z]{8,14})", u)
+    if m_bv:
+        return f"bili:{m_bv.group(1)}"
+    m_yt = re.search(r"(?:v=|youtu\.be/)([0-9A-Za-z_-]{11})", u)
+    if m_yt:
+        return f"yt:{m_yt.group(1)}"
+    return re.sub(r"[?#].*$", "", u).lower()
+
+
+def _annotate_candidates_with_library(candidates: list[dict]) -> list[dict]:
+    """为搜索候选或单链预览标注版本信息、已入库状态与疑似重复提示（不同版本绝不误判为重复）。"""
+    if not candidates:
+        return candidates
+    tracks, _, _ = scan_library(force=False)
+    by_src_key: dict[str, dict] = {}
+    by_norm_title: dict[str, list[dict]] = {}
+    for tr in tracks:
+        sk = _extract_source_key(tr.get("url") or "")
+        if sk:
+            by_src_key[sk] = tr
+        nt = core._norm_compare(tr.get("title") or "")
+        if nt:
+            by_norm_title.setdefault(nt, []).append(tr)
+
+    for c in candidates:
+        raw_t = c.get("title") or ""
+        raw_u = c.get("uploader") or ""
+        raw_url = c.get("url") or ""
+        parsed = _rec.parse_and_clean_track_info(raw_title=raw_t, raw_artist=raw_u, source_url=raw_url)
+        c["parsed_title"] = c.get("parsed_title") or parsed["canonical_title"] or raw_t
+        c["parsed_artist"] = c.get("parsed_artist") or parsed["canonical_artist"]
+        c["display_title"] = parsed["display_title"] or c["parsed_title"]
+        c["version_tags"] = parsed["version_tags"]
+        c["version_tag"] = parsed["version_tag"]
+        c["is_variant"] = parsed["is_variant"]
+
+        c_src = _extract_source_key(raw_url)
+        c_nt = core._norm_compare(parsed["canonical_title"] or c["parsed_title"])
+        c_na = core._norm_compare(parsed["canonical_artist"] or c["parsed_artist"])
+        c_dur = float(c.get("duration") or 0.0)
+        c_vset = set(parsed["version_tags"])
+
+        exact_hit = by_src_key.get(c_src) if c_src else None
+        dup_matches = []
+        if exact_hit:
+            dup_matches.append({"id": exact_hit["id"], "title": exact_hit["title"], "artist": exact_hit.get("artist") or "", "reason": "相同来源链接"})
+        elif c_nt and c_nt in by_norm_title:
+            for tr in by_norm_title[c_nt]:
+                tr_vtags = set(_rec.detect_version_tags(f"{tr.get('orig_title') or ''} {tr.get('title') or ''} {tr.get('version_tag') or ''}"))
+                # 不同版本（如原唱 vs Live / Cover / DJ / 伴奏）不判定为重复
+                if tr_vtags != c_vset:
+                    continue
+                tr_na = core._norm_compare(tr.get("artist") or "")
+                tr_dur = float(tr.get("duration") or 0.0)
+                artist_match = (not c_na) or (not tr_na) or (c_na == tr_na) or (c_na in tr_na) or (tr_na in c_na)
+                dur_ok = (c_dur <= 10 or tr_dur <= 10) or abs(c_dur - tr_dur) <= 8.0
+                if artist_match and dur_ok:
+                    dup_matches.append(
+                        {
+                            "id": tr["id"],
+                            "title": tr["title"],
+                            "artist": tr.get("artist") or "",
+                            "reason": "歌名、歌手与时长一致",
+                        }
+                    )
+
+        c["in_library"] = bool(exact_hit or (dup_matches and c_na))
+        c["matched_track_id"] = (exact_hit["id"] if exact_hit else (dup_matches[0]["id"] if dup_matches else ""))
+        c["duplicate_matches"] = dup_matches[:3]
+    return candidates
+
+
 def _smart_resolve_query(raw_text: str, source: str = "bilibili") -> dict:
     text = (raw_text or "").strip()
     if not text:
@@ -413,10 +504,98 @@ def _smart_resolve_query(raw_text: str, source: str = "bilibili") -> dict:
     is_music_share = any(dom in first_url.lower() for dom, _ in core._MUSIC_SHARE_DOMAINS) if first_url else False
     if first_url and not is_music_share:
         page_count = len(core.expand_playlist_urls(first_url)) if (len(urls) == 1 and core.detect_platform(first_url) == "01_Bilibili") else 1
-        return {"ok": True, "mode": "direct_url", "url_count": len(urls), "page_count": page_count, "text": text}
+        # 多链接或多 P 合集仍保留原有批量获取能力
+        if len(urls) > 1 or page_count > 1:
+            return {"ok": True, "mode": "direct_url", "url_count": len(urls), "page_count": page_count, "text": text}
+        # 单条支持预览的来源：先解析媒体信息与试听入口，由用户主动决定是否获取
+        prev = _preview.preview_direct_url(first_url)
+        if prev.get("ok") and prev.get("candidate"):
+            cands = _annotate_candidates_with_library([prev["candidate"]])
+            return {
+                "ok": True,
+                "mode": "url_preview",
+                "url_count": 1,
+                "page_count": 1,
+                "text": text,
+                "meta": {},
+                "candidates": cands,
+            }
+        # 无法预览时回退给出原因或直链信息，仍不强制静默下载
+        return {
+            "ok": True,
+            "mode": "url_preview",
+            "url_count": 1,
+            "page_count": 1,
+            "text": text,
+            "preview_error": prev.get("error") or "暂无法预览该链接，可直接尝试获取",
+            "meta": {},
+            "candidates": _annotate_candidates_with_library(
+                [{"url": first_url, "title": first_url, "uploader": "", "duration": 0, "thumbnail": "", "platform": "链接"}]
+            ),
+        }
     meta = core.parse_music_share_text(text)
     query = (meta.get("query") or text).strip()
     candidates = core.search_public_sources(query, source=source, limit=8)
+
+    # 给每条候选附带解析出的真实歌名、歌手、版本与本地查重信息，并按相关性重排减少无关结果
+    title_votes: dict[str, list[tuple[str, str]]] = {}
+    _annotate_candidates_with_library(candidates)
+    q_norm = core._norm_compare(query)
+    q_tokens = [tok for tok in re.split(r"[\s\-_/·]+", query.lower()) if len(tok) >= 2]
+    for idx_c, c in enumerate(candidates):
+        pt = c.get("parsed_title") or ""
+        pa = c.get("parsed_artist") or ""
+        raw_t = (c.get("title") or "").lower()
+        dur_c = float(c.get("duration") or 0)
+        rel = 0.0
+        if q_norm and q_norm in core._norm_compare(pt):
+            rel += 45.0
+        elif q_norm and q_norm in core._norm_compare(raw_t):
+            rel += 28.0
+        for tok in q_tokens[:4]:
+            if tok in raw_t or tok in (pa or "").lower():
+                rel += 12.0
+        # 合理歌曲时长加分（1~10 分钟），压低超长歌单/循环合集和极短片段
+        if 60 <= dur_c <= 540:
+            rel += 14.0
+        elif dur_c > 1200:
+            rel -= 26.0
+        elif 0 < dur_c < 30:
+            rel -= 18.0
+        if any(bad in raw_t for bad in ("循环", "合集", "歌单", "1小时", "一小时", "串烧")):
+            rel -= 22.0
+        c["_rel_score"] = rel - idx_c * 0.4
+        key = core._norm_compare(pt)
+        if key and len(key) >= 2:
+            title_votes.setdefault(key, []).append((pt, pa))
+    candidates.sort(key=lambda x: x.get("_rel_score", 0.0), reverse=True)
+    for c in candidates:
+        c.pop("_rel_score", None)
+
+    if not meta.get("exact_match") and candidates:
+        top_key = ""
+        top_entries: list[tuple[str, str]] = []
+        for k, entries in title_votes.items():
+            if len(entries) > len(top_entries):
+                top_key = k
+                top_entries = entries
+        if top_entries and (len(top_entries) >= 2 or not meta.get("cover_url")):
+            best_title = top_entries[0][0]
+            best_artist = next((a for _, a in top_entries if a), "")
+            if best_title and core._norm_compare(best_title) != core._norm_compare(meta.get("title") or ""):
+                it_meta = core.lookup_itunes_track_meta(best_title, best_artist, strict=True)
+                meta = {
+                    "title": (it_meta or {}).get("title") or best_title,
+                    "artist": (it_meta or {}).get("artist") or best_artist,
+                    "cover_url": (it_meta or {}).get("cover_url") or "",
+                    "query": query,
+                    "source_app": "",
+                    "is_music_share": False,
+                    "exact_match": False,
+                    "inferred_title": True,
+                    "raw_url": "",
+                }
+
     return {"ok": True, "mode": "search", "query": query, "source": source, "meta": meta, "candidates": candidates}
 
 
@@ -681,20 +860,57 @@ def _probe_audio_cached(path: Path, st_mtime: float, st_size: int, fallback_prob
     return info
 
 
-def _quality_info(probe: dict, ext: str) -> tuple[str, bool, bool]:
+def _quality_info(
+    probe: dict,
+    ext: str,
+    is_lossy_platform_origin: bool = False,
+    orig_codec: str = "",
+) -> tuple[str, bool, bool, str]:
+    """
+    真实音质识别：分别识别来源音质、文件格式、采样率与位深。
+    - 严禁将视频/流媒体有损音频流（AAC/Opus/MP3）转封得到的假 FLAC 标注为无损或 Hi-Res；
+    - 对 B 站等平台通过原生 Hi-Res FLAC 音轨直抽（OrigCodec 为无损编码，或实测为 24-bit/≥48kHz 且码率 ≥1100kbps 的原生 FLAC）如实识别并收录至 Hi-Res 无损专区。
+    返回: (display_quality, is_true_lossless, is_true_hires, source_quality_note)
+    """
     codec = (probe.get("codec_name") or ext.lstrip(".")).lower()
     sr = int(probe["sample_rate"]) if str(probe.get("sample_rate") or "").isdigit() else 0
     bits = int(probe["bits_per_raw_sample"]) if str(probe.get("bits_per_raw_sample") or "").isdigit() else 0
     sr_text = f"{sr / 1000:.1f} kHz".replace(".0 kHz", " kHz") if sr else ""
-    if codec in ("flac", "alac", "wav", "ape", "pcm_s16le", "pcm_s24le", "pcm_s32le"):
-        is_hires = bits >= 24 or sr > 48000
-        if is_hires:
-            detail = f"{bits} bit / {sr_text}" if bits and sr_text else (sr_text or "24 bit")
-            return f"Hi-Res Lossless · {detail}", True, True
-        detail = f"{bits or 16} bit / {sr_text}" if sr_text else "16 bit"
-        return f"Lossless · {detail}", True, False
     br = int(probe["bit_rate"]) // 1000 if str(probe.get("bit_rate") or "").isdigit() else 0
-    return (f"{codec.upper()} · {br} kbps" if br else codec.upper()), False, False
+    orig_c = (orig_codec or "").split("(")[0].strip().lower()
+
+    if codec in ("flac", "alac", "wav", "ape", "pcm_s16le", "pcm_s24le", "pcm_s32le"):
+        fmt_name = "PCM" if codec.startswith("pcm_") else codec.upper()
+        detail = f"{bits} bit / {sr_text}" if bits and sr_text else (sr_text or (f"{bits} bit" if bits else ""))
+        is_hires = bits >= 24 or sr > 48000
+        if is_lossy_platform_origin:
+            explicit_lossless_src = orig_c in ("flac", "alac", "wav", "ape")
+            explicit_lossy_src = bool(orig_c) and not explicit_lossless_src
+            # 兼容存量由 BBDown 原生直抽的 24-bit/48kHz B 站 Hi-Res FLAC（有损 AAC 转封不会得到 24-bit 高码率 FLAC）
+            verified_native_hires_flac = (
+                not explicit_lossy_src
+                and codec == "flac"
+                and bits >= 24
+                and sr >= 48000
+                and (br == 0 or br >= 1100)
+            )
+            if explicit_lossless_src or verified_native_hires_flac:
+                if is_hires:
+                    return f"Hi-Res Lossless · {detail or '24 bit'}", True, True, "平台原生 Hi-Res 无损音轨直出"
+                return f"Lossless · {detail or '16 bit'}", True, False, "平台原生无损音轨直出"
+            label = f"{fmt_name} · {detail}（流媒体转封）" if detail else f"{fmt_name}（流媒体转封）"
+            return label, False, False, "来源为视频/流媒体有损音频流转封，非原生无损母带"
+        if is_hires:
+            return f"Hi-Res Lossless · {detail or '24 bit'}", True, True, "本地高解析无损音频"
+        return f"Lossless · {detail or '16 bit'}", True, False, "本地无损音频"
+
+    parts = [codec.upper()]
+    if br:
+        parts.append(f"{br} kbps")
+    if sr_text:
+        parts.append(sr_text)
+    note = "流媒体有损音频" if is_lossy_platform_origin else "本地有损音频"
+    return " · ".join(parts), False, False, note
 
 
 def _find_cover_in_dir(folder: Path) -> Path | None:
@@ -742,6 +958,7 @@ def _scan_root(
     if not root_dir.exists() or not root_dir.is_dir():
         return tracks, by_id
 
+    track_meta_map = _storage.db_get_all_track_metadata()
     base_depth = len(root_dir.parts)
     for cur_root, dirs, files in os.walk(root_dir):
         cur_path = Path(cur_root)
@@ -795,9 +1012,26 @@ def _scan_root(
 
             probe = _probe_audio_cached(af, st.st_mtime, st.st_size, fallback_probe=fallback_probe)
             ov = overrides.get(tid) or {}
-            title = (ov.get("title") or "").strip() or _pick_display_title(af, src_info, probe, cur_path.name)
-            artist = (ov.get("artist") or "").strip() or src_info.get("artist") or probe.get("tag_artist") or (platform.split("_", 1)[-1] if source_type == "archive" else source_label)
-            album = (ov.get("album") or "").strip() or probe.get("tag_album") or (platform.split("_", 1)[-1] if source_type == "archive" else cur_path.name)
+            tmeta = track_meta_map.get(tid) or {}
+            raw_title_val = src_info.get("origtitle") or _pick_display_title(af, src_info, probe, cur_path.name)
+            raw_artist_val = src_info.get("artist") or probe.get("tag_artist") or ""
+            raw_album_val = probe.get("tag_album") or ("" if source_type == "archive" else cur_path.name)
+            parsed_info = _rec.parse_and_clean_track_info(
+                raw_title=raw_title_val,
+                raw_artist=raw_artist_val,
+                raw_album=raw_album_val,
+                filename=af.name,
+                source_url=src_info.get("url") or "",
+            )
+
+            if tmeta.get("user_locked") or ov:
+                title = (ov.get("title") or tmeta.get("canonical_title") or parsed_info["display_title"]).strip()
+                artist = (ov.get("artist") if "artist" in ov else (tmeta.get("canonical_artist") or parsed_info["canonical_artist"])).strip()
+                album = (ov.get("album") if "album" in ov else (tmeta.get("canonical_album") or parsed_info["canonical_album"])).strip()
+            else:
+                title = (tmeta.get("canonical_title") or parsed_info["display_title"]).strip()
+                artist = (tmeta.get("canonical_artist") if tmeta else parsed_info["canonical_artist"]).strip()
+                album = (tmeta.get("canonical_album") or parsed_info["canonical_album"]).strip()
 
             try:
                 duration = float(probe.get("duration") or 0.0)
@@ -812,30 +1046,89 @@ def _scan_root(
                 except Exception:
                     archived_ts = st.st_mtime
 
-            quality_text, is_lossless, is_hires = _quality_info(probe, af.suffix.lower())
+            src_url = src_info.get("url") or ""
+            is_video_origin = bool(
+                re.search(r"(?:bilibili\.com|b23\.tv|youtube\.com|youtu\.be|douyin\.com|tiktok\.com|soundcloud\.com)", src_url, re.I)
+            ) or (
+                source_type == "archive"
+                and (
+                    any(tok in (platform or "") for tok in ("B站", "抖音", "TikTok", "YouTube", "SoundCloud"))
+                    or any(tok in str(cur_path) for tok in ("01_B站", "02_抖音", "03_TikTok"))
+                )
+            )
+
+            quality_text, is_lossless, is_hires, quality_note = _quality_info(
+                probe,
+                af.suffix.lower(),
+                is_lossy_platform_origin=is_video_origin,
+                orig_codec=src_info.get("origcodec") or "",
+            )
             sr_val = int(probe["sample_rate"]) if str(probe.get("sample_rate") or "").isdigit() else 0
             bits_val = int(probe["bits_per_raw_sample"]) if str(probe.get("bits_per_raw_sample") or "").isdigit() else 0
             br_val = int(probe["bit_rate"]) // 1000 if str(probe.get("bit_rate") or "").isdigit() else 0
             quality_rank = (3000000 if is_hires else (2000000 if is_lossless else 1000000)) + bits_val * 10000 + sr_val + br_val
 
+            # 严格 5 级专辑封面优先级（彻底禁止视频缩略图自动充当正式专辑封面）：
+            # 1) 用户手动指定 (user_manual) -> 2) 可靠原版专辑封面 (authorized_release / local_verified)
+            # 3) 本地音频内嵌封面 (embedded_verified) -> 4) 个性化艺术封面 (generated_art) -> 5) 品牌默认封面 (brand_default)
             override_cover = CACHE_DIR / "custom_covers" / f"{tid}.jpg"
             auto_cover = CACHE_DIR / "auto_covers" / f"{tid}.jpg"
-            resolved_cover = (
-                override_cover
-                if (override_cover.exists() and override_cover.stat().st_size > 256)
-                else (dir_cover or (auto_cover if (auto_cover.exists() and auto_cover.stat().st_size > 256) else None))
+            dir_cover_landscape = _media.is_landscape_image(dir_cover) if dir_cover else False
+            dir_is_video_thumb = _rec.is_video_thumbnail_cover(
+                src_url, source_type, dir_cover, dir_cover_landscape, tmeta.get("cover_source") or ""
             )
-            has_cover = bool(resolved_cover or probe.get("has_attached_pic"))
+
+            resolved_cover = None
+            cover_source = "brand_default"
+            use_attached_pic = False
+            if override_cover.exists() and override_cover.stat().st_size > 256:
+                resolved_cover = override_cover
+                cover_source = "user_manual"
+            elif probe.get("has_attached_pic") and not is_video_origin:
+                use_attached_pic = True
+                cover_source = "embedded_verified"
+            elif auto_cover.exists() and auto_cover.stat().st_size > 256 and not _media.is_landscape_image(auto_cover):
+                resolved_cover = auto_cover
+                cover_source = "authorized_release"
+            elif dir_cover and dir_cover.exists() and (dir_cover.parent / ".cover_authorized").exists() and not dir_cover_landscape:
+                resolved_cover = dir_cover
+                cover_source = "authorized_release"
+            elif dir_cover and dir_cover.exists() and not dir_is_video_thumb and not dir_cover_landscape:
+                resolved_cover = dir_cover
+                cover_source = "local_verified"
+            elif probe.get("has_attached_pic") and (cur_path / ".cover_authorized").exists():
+                use_attached_pic = True
+                cover_source = "embedded_verified"
+
+            has_cover = bool(resolved_cover or use_attached_pic)
+            cover_is_landscape = bool(dir_cover_landscape and not has_cover)
+
+            custom_lrc = CACHE_DIR / "lyrics" / f"{tid}.custom.lrc"
             cached_lrc = CACHE_DIR / "lyrics" / f"{tid}.lrc"
             sidecar_lrc = af.with_suffix(".lrc")
-            has_lrc = (cached_lrc.exists() and cached_lrc.stat().st_size > 10) or (sidecar_lrc.exists() and sidecar_lrc.stat().st_size > 10)
+            lyrics_source = "none"
+            if custom_lrc.exists() and custom_lrc.stat().st_size > 10:
+                lyrics_source = "custom_lrc"
+            elif sidecar_lrc.exists() and sidecar_lrc.stat().st_size > 10:
+                lyrics_source = "lrc"
+            elif cached_lrc.exists() and cached_lrc.stat().st_size > 10:
+                lyrics_source = "lrclib"
+            has_lrc = lyrics_source != "none"
 
             public_item = {
                 "id": tid,
                 "title": title,
-                "orig_title": src_info.get("origtitle") or "",
+                "orig_title": raw_title_val,
+                "raw_uploader": parsed_info["raw_uploader"],
                 "artist": artist,
                 "album": album,
+                "version_tag": tmeta.get("version_tag") or parsed_info["version_tag"],
+                "is_variant": bool(tmeta.get("is_variant") if tmeta else parsed_info["is_variant"]),
+                "match_confidence": tmeta.get("match_confidence") or "none",
+                "match_status": tmeta.get("match_status") or ("user_locked" if tmeta.get("user_locked") else "unmatched"),
+                "user_locked": bool(tmeta.get("user_locked") or ov),
+                "cover_locked": bool(tmeta.get("cover_locked") or cover_source == "user_manual"),
+                "cover_source": "video_thumbnail" if (not has_cover and dir_is_video_thumb) else cover_source,
                 "source_type": source_type,
                 "source_id": source_id,
                 "source_label": source_label,
@@ -846,14 +1139,22 @@ def _scan_root(
                 "size_bytes": st.st_size,
                 "duration": round(duration, 2),
                 "quality": quality_text,
+                "quality_note": quality_note,
                 "quality_rank": quality_rank,
+                "sample_rate": sr_val,
+                "bit_depth": bits_val,
+                "bitrate_kbps": br_val,
                 "is_lossless": is_lossless,
                 "is_hires": is_hires,
                 "codec": (probe.get("codec_name") or af.suffix.lower().lstrip(".")).upper(),
                 "archived": archived,
                 "added_at": archived_ts,
-                "url": src_info.get("url") or "",
+                "url": src_url,
                 "has_cover": has_cover,
+                "cover_is_landscape": cover_is_landscape,
+                "art_seed": int((overrides.get("_art_seeds") or {}).get(tid, 0)),
+                "art_disabled": tid in (overrides.get("_art_disabled") or []),
+                "lyrics_source": lyrics_source,
                 "has_lyrics": has_lrc or has_timeline or has_clean_md,
                 "has_timeline": has_lrc or has_timeline,
                 "favorite": tid in favorites,
@@ -864,7 +1165,7 @@ def _scan_root(
                 "_path": af,
                 "_dir": cur_path,
                 "_cover": resolved_cover,
-                "_has_attached_pic": bool(probe.get("has_attached_pic")),
+                "_has_attached_pic": bool(use_attached_pic),
                 "_timeline": timeline_file if has_timeline else None,
                 "_clean_md": clean_md_file if has_clean_md else None,
                 "_mtime": st.st_mtime,
@@ -890,7 +1191,9 @@ def scan_library(force: bool = False) -> tuple[list[dict], dict[str, dict], list
     user_data = _storage.load_user_data()
     favorites = set(user_data.get("favorites") or [])
     play_counts = user_data.get("play_counts") or {}
-    overrides = user_data.get("overrides") or {}
+    overrides = dict(user_data.get("overrides") or {})
+    overrides["_art_seeds"] = user_data.get("art_seeds") or {}
+    overrides["_art_disabled"] = user_data.get("art_disabled") or []
     excluded_entries = user_data.get("excluded_tracks") or []
     excluded_paths = {str(Path(x["path"]).resolve()).lower() for x in excluded_entries if isinstance(x, dict) and x.get("path")}
     excluded_ids = {str(x.get("id") or "") for x in excluded_entries if isinstance(x, dict) and x.get("id")}
@@ -949,7 +1252,105 @@ def scan_library(force: bool = False) -> tuple[list[dict], dict[str, dict], list
     with _SCAN_CACHE_LOCK:
         _SCAN_CACHE.update({"ts": time.time(), "drives_sig": drives_sig, "tracks": all_tracks, "by_id": all_by_id, "drives": drives_with_count})
 
+    # 后台分批预生成缺失封面的个性化液态艺术封面（单批最多 12 首，绝不阻塞主界面）
+    _art_cover.enqueue_background_art_generation(
+        all_by_id.values(),
+        seeds=user_data.get("art_seeds") or {},
+        max_batch=12,
+    )
+
     return all_tracks, all_by_id, drives_with_count
+
+
+def _build_smart_playlists(tracks: list[dict], user_data: dict) -> list[dict]:
+    """
+    完全基于真实本地曲库与播放历史生成智能歌单。
+    无实际数据的分类不返回，绝不制造虚假播放数据。
+    """
+    if not tracks:
+        return []
+    now = time.time()
+    cutoff_30d = now - 30 * 86400
+    today = datetime.fromtimestamp(now)
+    today_md = (today.month, today.day)
+    hist = _storage.db_get_play_history_summary()
+
+    # 1) 最近入库（按真实入库时间降序 Top 40）
+    recent_added = [t["id"] for t in sorted(tracks, key=lambda x: float(x.get("added_at") or 0), reverse=True)[:40]]
+
+    # 2) 最近常听（近 30 天有真实播放记录，按次数降序）
+    recent_played_pairs = [
+        (t["id"], hist[t["id"]]["recent_30d"], hist[t["id"]]["last_played"])
+        for t in tracks
+        if t["id"] in hist and hist[t["id"]]["recent_30d"] > 0
+    ]
+    recent_played_pairs.sort(key=lambda x: (x[1], x[2]), reverse=True)
+    recent_frequent = [x[0] for x in recent_played_pairs[:40]]
+
+    # 3) 遗忘的收藏（已收藏但超过 30 天未播或从未播放）
+    forgotten_favs = [
+        t["id"]
+        for t in tracks
+        if t.get("favorite")
+        and (t["id"] not in hist or hist[t["id"]]["last_played"] < cutoff_30d)
+    ]
+
+    # 4) 从未播放（总播放次数为 0）
+    never_played = [
+        t["id"]
+        for t in tracks
+        if int(t.get("play_count") or 0) == 0 and (t["id"] not in hist)
+    ]
+
+    # 5) 夜间常听（22:00-05:59 有播放记录，按夜间次数降序）
+    night_pairs = [
+        (t["id"], hist[t["id"]]["night_plays"])
+        for t in tracks
+        if t["id"] in hist and hist[t["id"]]["night_plays"] > 0
+    ]
+    night_pairs.sort(key=lambda x: x[1], reverse=True)
+    night_frequent = [x[0] for x in night_pairs[:40]]
+
+    # 6) 那年今日（往年同月同日入库或播放过）
+    on_this_day = []
+    for t in tracks:
+        tid = t["id"]
+        hit = bool(tid in hist and hist[tid].get("on_this_day"))
+        if not hit and t.get("added_at"):
+            try:
+                dt = datetime.fromtimestamp(float(t["added_at"]))
+                if dt.year < today.year and (dt.month, dt.day) == today_md:
+                    hit = True
+            except Exception:
+                pass
+        if hit:
+            on_this_day.append(tid)
+
+    # 7) 待整理音乐（缺失正式封面 / 视频缩略图 / 无歌手 / 歌名含平台杂质）
+    needs_organize = []
+    for t in tracks:
+        if (
+            t.get("cover_source") in ("video_thumbnail", "brand_default")
+            or not t.get("has_cover")
+            or not (t.get("artist") or "").strip()
+            or _rec.is_channel_uploader(t.get("artist") or "")
+        ):
+            needs_organize.append(t["id"])
+
+    defs = [
+        ("smart:recent_added", "最近入库", recent_added),
+        ("smart:recent_frequent", "最近常听", recent_frequent),
+        ("smart:forgotten_favs", "遗忘的收藏", forgotten_favs),
+        ("smart:never_played", "从未播放", never_played),
+        ("smart:night_frequent", "夜间常听", night_frequent),
+        ("smart:on_this_day", "那年今日", on_this_day),
+        ("smart:needs_organize", "待整理音乐", needs_organize),
+    ]
+    return [
+        {"id": sid, "name": name, "track_ids": tids, "count": len(tids), "is_smart": True}
+        for sid, name, tids in defs
+        if tids
+    ]
 
 
 def _delete_track_and_local_files(track: dict, mode: str = "recycle", confirm_permanent: bool = False) -> dict:
@@ -1003,6 +1404,8 @@ def _start_extract_task(
     all_pages: bool = False,
     override_meta: dict | None = None,
     target_playlist_id: str = "",
+    candidate_title: str = "",
+    candidate_uploader: str = "",
 ) -> dict:
     task_id = uuid.uuid4().hex[:10]
     task = {
@@ -1031,6 +1434,17 @@ def _start_extract_task(
         try:
             before_tracks, _, _ = scan_library(force=False)
             before_ids = {t["id"] for t in before_tracks}
+            resolved_override = dict(override_meta) if isinstance(override_meta, dict) else None
+            # 若没有确切来源覆盖（如音乐分享链接/听歌识曲），则以用户实际点击的候选视频标题为准精准解析歌名、作者与高清封面
+            if candidate_title and not (resolved_override and resolved_override.get("exact_match")):
+                c_title, c_artist = core.parse_candidate_title(candidate_title, candidate_uploader)
+                if c_title:
+                    it_hit = core.lookup_itunes_track_meta(c_title, c_artist, strict=True)
+                    resolved_override = {
+                        "title": (it_hit or {}).get("title") or c_title,
+                        "artist": (it_hit or {}).get("artist") or c_artist,
+                        "cover_url": (it_hit or {}).get("cover_url") or "",
+                    }
             model = None
             if transcribe:
                 with _WHISPER_LOCK:
@@ -1040,7 +1454,7 @@ def _start_extract_task(
                     model = _WHISPER_MODEL
             details = core.process_url(
                 model, raw_text, log_fn=_append_log, skip_transcribe=not transcribe,
-                return_details=True, all_pages=all_pages, override_meta=override_meta,
+                return_details=True, all_pages=all_pages, override_meta=resolved_override,
             )
             invalidate_scan_cache()
             after_tracks, after_by_id, _ = scan_library(force=True)
@@ -1065,6 +1479,24 @@ def _start_extract_task(
             if added_ids:
                 pl_id, pl_name = _append_tracks_to_playlist(added_ids, target_playlist_id=target_playlist_id)
                 invalidate_scan_cache()
+
+                def _bg_enrich_added(targets: list[dict]):
+                    changed = False
+                    for tr_new in targets:
+                        try:
+                            if not tr_new.get("has_cover") or tr_new.get("cover_is_landscape"):
+                                if _media.fetch_itunes_cover(tr_new, force=True, invalidate_fn=None):
+                                    changed = True
+                            if _media.fetch_lrclib_lyrics(tr_new, force=False, invalidate_fn=None):
+                                changed = True
+                        except Exception:
+                            pass
+                    if changed:
+                        invalidate_scan_cache()
+
+                enrich_targets = [after_by_id[t] for t in added_ids if t in after_by_id]
+                if enrich_targets:
+                    threading.Thread(target=_bg_enrich_added, args=(enrich_targets,), daemon=True).start()
 
             with _TASKS_LOCK:
                 task["results"] = details
@@ -1101,6 +1533,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
 
     def _read_json_body(self, limit: int = 12 * 1024 * 1024) -> dict:
         cl = int(self.headers.get("Content-Length") or "0")
+        self._body_consumed = True
         if cl <= 0:
             return {}
         raw = self.rfile.read(min(cl, limit))
@@ -1126,11 +1559,16 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                 pass
 
     def _send_error_json(self, status: int, message: str, error_code: str = "", error_params: dict | None = None):
-        if status in (400, 401, 403, 405) and self.command in ("POST", "PUT", "PATCH"):
+        if (
+            status in (400, 401, 403, 405)
+            and self.command in ("POST", "PUT", "PATCH")
+            and not getattr(self, "_body_consumed", False)
+        ):
             try:
                 cl = int(self.headers.get("Content-Length") or "0")
                 if 0 < cl <= 65536:
                     self.rfile.read(cl)
+                    self._body_consumed = True
             except Exception:
                 pass
         payload = {"ok": False, "error": message}
@@ -1224,6 +1662,11 @@ class MusicStationHandler(BaseHTTPRequestHandler):
         auth = _share_auth.authorize_request(self, "DELETE", parsed.path, urllib.parse.parse_qs(parsed.query))
         if not auth["allowed"]:
             return
+        if parsed.path.startswith("/api/preview/session/"):
+            pid = parsed.path.split("/api/preview/session/", 1)[1].strip("/")
+            _preview.release_preview_session(pid)
+            self._send_json({"ok": True})
+            return
         self._send_error_json(405, "请使用 POST 安全删除接口", error_code="METHOD_NOT_ALLOWED")
 
     def do_GET(self):
@@ -1298,6 +1741,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                         "allow_download": bool(auth["allow_download"]),
                         "wan_mode": "readonly",
                         "wan_quality": wan_q,
+                        "has_custom_default_cover": (CACHE_DIR / "custom_default_cover.webp").exists(),
                         "permissions": {
                             "browse": True,
                             "search": True,
@@ -1353,6 +1797,8 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                     "ocr_installed": _is_ocr_installed(),
                     "shazam_installed": _is_shazam_installed(),
                     "ffmpeg_ready": bool(core.resolve_tool("ffmpeg")),
+                    "fpcalc_available": bool(_rec.resolve_fpcalc()),
+                    "has_custom_default_cover": (CACHE_DIR / "custom_default_cover.webp").exists(),
                     "share": share_info,
                     "tunnel": share_info["tunnel"],
                 }
@@ -1364,6 +1810,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
             tracks, _, drives = scan_library(force=force)
             cfg = _storage.load_config()
             user_data = _storage.load_user_data()
+            smart_pls = _build_smart_playlists(tracks, user_data)
             if is_guest:
                 safe_tracks = [{k: v for k, v in t.items() if k not in ("file_path", "source_id")} for t in tracks]
                 self._send_json(
@@ -1377,6 +1824,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                         "archive_dir": "",
                         "suggested_folders": [],
                         "playlists": user_data.get("playlists") or [],
+                        "smart_playlists": smart_pls,
                     }
                 )
                 return
@@ -1391,6 +1839,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                     "archive_dir": str(ARCHIVE_DIR),
                     "suggested_folders": _devices.suggested_system_folders(),
                     "playlists": user_data.get("playlists") or [],
+                    "smart_playlists": smart_pls,
                 }
             )
             return
@@ -1428,6 +1877,23 @@ class MusicStationHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "excluded_tracks": items, "total": len(items)})
             return
 
+        if path == "/api/covers/default/custom":
+            custom_def = CACHE_DIR / "custom_default_cover.webp"
+            if not custom_def.exists():
+                self._send_error_json(404, "尚未设置自定义默认封面")
+                return
+            self._serve_file_with_range(custom_def, "image/webp", cache_control="no-cache")
+            return
+
+        if path.startswith("/api/organizer/status/"):
+            job_id = path.split("/api/organizer/status/", 1)[1].strip("/")
+            job = _organizer.get_organize_job(job_id)
+            if not job:
+                self._send_error_json(404, "整理任务不存在")
+                return
+            self._send_json({"ok": True, "job": job})
+            return
+
         if path == "/api/settings/library":
             cfg = _storage.load_config()
             user_data = _storage.load_user_data()
@@ -1447,6 +1913,10 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                     "excluded_folders": cfg.get("excluded_folders") or [],
                     "excluded_tracks": excluded_tracks,
                     "cache": _lib_ops.calculate_cache_stats(CACHE_DIR),
+                    "fpcalc_available": bool(_rec.resolve_fpcalc()),
+                    "acoustid_configured": bool(cfg.get("acoustid_api_key") or os.environ.get("LIQUIDMUSIC_ACOUSTID_KEY")),
+                    "has_custom_default_cover": (CACHE_DIR / "custom_default_cover.webp").exists(),
+                    "has_organize_undo": _organizer.UNDO_FILE.exists(),
                 }
             )
             return
@@ -1516,6 +1986,59 @@ class MusicStationHandler(BaseHTTPRequestHandler):
             self._serve_file_with_range(target, ctype_map.get(target.suffix.lower(), "application/octet-stream"), download_name=dl_name, cache_control="no-cache")
             return
 
+        if path.startswith("/api/preview/stream/"):
+            pid = path.split("/api/preview/stream/", 1)[1].strip("/")
+            _preview.proxy_preview_stream(self, pid)
+            return
+
+        if path == "/api/smart/collections":
+            ud = _storage.load_user_data()
+            self._send_json(
+                {
+                    "ok": True,
+                    "search_history": (ud.get("search_history") or [])[:24],
+                    "preview_history": (ud.get("preview_history") or [])[:24],
+                    "watchlist": (ud.get("watchlist") or [])[:60],
+                }
+            )
+            return
+
+        if path == "/api/remote/state":
+            req_code = (qs.get("code") or [""])[0].strip()
+            since_id = int((qs.get("since") or ["0"])[0] or "0") if str((qs.get("since") or ["0"])[0]).isdigit() else 0
+            with _REMOTE_LOCK:
+                enabled = bool(_REMOTE_STATE["enabled"])
+                paired = bool(enabled and (not is_guest or (req_code and req_code == _REMOTE_STATE["pair_code"])))
+                cmds = [c for c in _REMOTE_STATE["commands"] if c["id"] > since_id] if (not is_guest and enabled) else []
+                payload_out = {
+                    "ok": True,
+                    "enabled": enabled,
+                    "paired": paired,
+                    "pair_code": _REMOTE_STATE["pair_code"] if not is_guest else "",
+                    "host_device": _REMOTE_STATE["host_device"],
+                    "now_playing": _REMOTE_STATE["now_playing"] if paired else None,
+                    "updated_at": _REMOTE_STATE["updated_at"],
+                    "commands": cmds,
+                }
+            self._send_json(payload_out)
+            return
+
+        if path.startswith("/api/cover/art/"):
+            tid = path.split("/api/cover/art/", 1)[1].strip("/")
+            _, by_id, _ = scan_library()
+            track = by_id.get(tid)
+            if not track:
+                self._send_error_json(404, "未找到该音频")
+                return
+            seed_param = (qs.get("seed") or [""])[0]
+            seed = int(seed_param) if seed_param.lstrip("-").isdigit() else int(track.get("art_seed") or 0)
+            art_file = _art_cover.generate_personalized_cover(track, seed=seed, force=False)
+            if not art_file or not art_file.exists():
+                self._send_error_json(404, "暂无个性化艺术封面")
+                return
+            self._serve_file_with_range(art_file, "image/webp", cache_control="public, max-age=86400")
+            return
+
         if path.startswith("/api/cover/"):
             tid = path.split("/api/cover/", 1)[1].strip("/")
             _, by_id, _ = scan_library()
@@ -1529,6 +2052,28 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                 return
             ctype, _ = mimetypes.guess_type(str(cover))
             self._serve_file_with_range(cover, ctype or "image/jpeg", cache_control="public, max-age=3600")
+            return
+
+        if path.startswith("/api/waveform/"):
+            tid = path.split("/api/waveform/", 1)[1].strip("/")
+            _, by_id, _ = scan_library()
+            track = by_id.get(tid)
+            if not track:
+                self._send_error_json(404, "未找到该音频")
+                return
+            peaks = _media.extract_waveform_peaks(track["_path"], tid, bins=120)
+            self._send_json({"ok": True, "id": tid, "peaks": peaks})
+            return
+
+        if path.startswith("/api/loudness/"):
+            tid = path.split("/api/loudness/", 1)[1].strip("/")
+            _, by_id, _ = scan_library()
+            track = by_id.get(tid)
+            if not track:
+                self._send_error_json(404, "未找到该音频")
+                return
+            res = _media.measure_track_loudness(track["_path"], tid)
+            self._send_json({"id": tid, **res})
             return
 
         if path.startswith("/api/lyrics/"):
@@ -1624,7 +2169,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                 return
             resolved = _smart_resolve_query(rec["query"], source=source)
             meta = dict(resolved.get("meta") or {})
-            meta.update({"title": rec["title"], "artist": rec["artist"], "album": rec.get("album") or "", "cover_url": rec.get("cover_url") or meta.get("cover_url") or "", "source_app": "听歌识曲"})
+            meta.update({"title": rec["title"], "artist": rec["artist"], "album": rec.get("album") or "", "cover_url": rec.get("cover_url") or meta.get("cover_url") or "", "source_app": "听歌识曲", "exact_match": True})
             resolved.update({"meta": meta, "matched": True, "recognized": rec})
             self._send_json(resolved)
             return
@@ -1676,6 +2221,73 @@ class MusicStationHandler(BaseHTTPRequestHandler):
 
         if path == "/api/scan/all/start":
             self._send_json(_start_full_local_scan())
+            return
+
+        if path == "/api/covers/default/custom":
+            b64 = (payload.get("image_base64") or "").strip()
+            if not b64:
+                self._send_error_json(400, "请先选择图片")
+                return
+            if "," in b64:
+                b64 = b64.split(",", 1)[1]
+            try:
+                from PIL import Image
+                raw_img = base64.b64decode(b64)
+                im = Image.open(io.BytesIO(raw_img)).convert("RGB")
+                w, h = im.size
+                side = min(w, h)
+                im = im.crop(((w - side) // 2, (h - side) // 2, (w + side) // 2, (h + side) // 2)).resize((1024, 1024), Image.Resampling.LANCZOS)
+                dst = CACHE_DIR / "custom_default_cover.webp"
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                im.save(dst, format="WEBP", quality=90, method=6)
+                self._send_json({"ok": True, "url": f"/api/covers/default/custom?v={int(time.time())}"})
+            except Exception as e:
+                self._send_error_json(400, f"图片处理失败：{e}")
+            return
+
+        if path == "/api/settings/recognition":
+            cfg = _storage.load_config()
+            if "acoustid_api_key" in payload:
+                cfg["acoustid_api_key"] = str(payload.get("acoustid_api_key") or "").strip()
+            _storage.save_config(cfg)
+            self._send_json({"ok": True, "acoustid_configured": bool(cfg.get("acoustid_api_key")), "fpcalc_available": bool(_rec.resolve_fpcalc())})
+            return
+
+        if path == "/api/organizer/scan":
+            tracks, by_id, _ = scan_library(force=True)
+            req_ids = payload.get("track_ids")
+            if isinstance(req_ids, list) and req_ids:
+                want = set(str(x) for x in req_ids)
+                tracks = [t for t in tracks if t.get("id") in want]
+            enable_net = bool(payload.get("enable_network", True))
+            job = _organizer.start_organize_scan(tracks, by_id, enable_network=enable_net)
+            self._send_json({"ok": True, "job": job, "fpcalc_available": bool(_rec.resolve_fpcalc())}, status=202)
+            return
+
+        if path.startswith("/api/organizer/control/"):
+            job_id = path.split("/api/organizer/control/", 1)[1].strip("/")
+            action = str(payload.get("action") or "").strip().lower()
+            job = _organizer.control_organize_job(job_id, action)
+            if not job:
+                self._send_error_json(404, "整理任务不存在")
+                return
+            self._send_json({"ok": True, "job": job})
+            return
+
+        if path == "/api/organizer/apply":
+            entries = payload.get("entries") or []
+            if not isinstance(entries, list) or not entries:
+                self._send_error_json(400, "未选择任何需要应用的条目")
+                return
+            write_to_files = bool(payload.get("write_to_files", False))
+            _, by_id, _ = scan_library(force=False)
+            res = _organizer.apply_organize_changes(entries, by_id, write_to_files=write_to_files, invalidate_fn=invalidate_scan_cache)
+            self._send_json(res)
+            return
+
+        if path == "/api/organizer/undo":
+            res = _organizer.undo_last_organize(invalidate_fn=invalidate_scan_cache)
+            self._send_json(res, status=200 if res.get("ok") else 400)
             return
 
         if path == "/api/settings/library":
@@ -2073,6 +2685,16 @@ class MusicStationHandler(BaseHTTPRequestHandler):
             self._send_json(res)
             return
 
+        if path == "/api/covers/search":
+            q_title = (payload.get("title") or "").strip()
+            q_artist = (payload.get("artist") or "").strip()
+            if not q_title:
+                self._send_error_json(400, "请输入歌名后再搜索官方专辑封面")
+                return
+            hits = core.search_official_covers(q_title, q_artist, limit=8, strict=False)
+            self._send_json({"ok": True, "covers": hits})
+            return
+
         if path.startswith("/api/track/") and path.endswith("/edit"):
             tid = path[len("/api/track/") : -len("/edit")].strip("/")
             _, by_id, _ = scan_library()
@@ -2085,6 +2707,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
             new_album = (payload.get("album") or "").strip() or tr["album"]
             write_file = bool(payload.get("write_file", True))
             cover_b64 = (payload.get("cover_base64") or "").strip()
+            cover_url_in = (payload.get("cover_url") or "").strip()
             if cover_b64:
                 if "," in cover_b64:
                     cover_b64 = cover_b64.split(",", 1)[1]
@@ -2100,14 +2723,200 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                         shutil.copy2(cover_path, tr["_dir"] / "cover.jpg")
                     except Exception:
                         pass
+            elif cover_url_in.startswith(("https://", "http://")):
+                dst_img = CACHE_DIR / "custom_covers" / f"{tid}.jpg"
+                dst_img.parent.mkdir(parents=True, exist_ok=True)
+                cover_path = None
+                for use_proxy in (True, False):
+                    try:
+                        raw_img = core._http_get_bytes(cover_url_in, timeout=12.0, use_proxy=use_proxy)
+                        if len(raw_img) > 1024:
+                            tmp_img = CACHE_DIR / "custom_covers" / f"{tid}_url.tmp"
+                            tmp_img.write_bytes(raw_img)
+                            cover_path = core._convert_image_to_jpg(tmp_img, dst_img)
+                            tmp_img.unlink(missing_ok=True)
+                            if cover_path and tr["source_type"] == "archive":
+                                try:
+                                    shutil.copy2(cover_path, tr["_dir"] / "cover.jpg")
+                                except Exception:
+                                    pass
+                            break
+                    except Exception:
+                        continue
             else:
                 cover_path = _media.ensure_cover_file(tr)
             written_to_file = _media.rewrite_audio_tags_lossless(tr["_path"], new_title, new_artist, new_album, cover_path) if write_file else False
             data = _storage.load_user_data()
             data["overrides"][tid] = {"title": new_title, "artist": new_artist, "album": new_album}
             _storage.save_user_data(data)
+            _storage.db_upsert_track_metadata(
+                tid,
+                {
+                    "canonical_title": new_title,
+                    "canonical_artist": new_artist,
+                    "canonical_album": new_album,
+                    "match_status": "user_locked",
+                    "user_locked": True,
+                    "cover_source": "user_manual" if (cover_b64 or cover_url_in) else (tr.get("cover_source") or "brand_default"),
+                    "cover_locked": bool(cover_b64 or cover_url_in),
+                },
+            )
             invalidate_scan_cache()
             self._send_json({"ok": True, "written_to_file": written_to_file, "title": new_title, "artist": new_artist, "album": new_album})
+            return
+
+        if path == "/api/preview/session":
+            url = (payload.get("url") or "").strip()
+            title = (payload.get("title") or "").strip()
+            artist = (payload.get("artist") or "").strip()
+            thumb = (payload.get("thumbnail") or "").strip()
+            res = _preview.create_preview_session(url, title=title, artist=artist, thumbnail=thumb)
+            self._send_json(res, status=200 if res.get("ok") else 400)
+            return
+
+        if path == "/api/smart/collections":
+            action = (payload.get("action") or "").strip().lower()
+            ud = _storage.load_user_data()
+            if action == "add_search":
+                q = (payload.get("query") or "").strip()
+                if q:
+                    lst = [x for x in (ud.get("search_history") or []) if x != q]
+                    lst.insert(0, q)
+                    ud["search_history"] = lst[:24]
+            elif action == "del_search":
+                q = (payload.get("query") or "").strip()
+                ud["search_history"] = [x for x in (ud.get("search_history") or []) if x != q]
+            elif action == "clear_search":
+                ud["search_history"] = []
+            elif action == "add_preview":
+                item = payload.get("item")
+                if isinstance(item, dict) and item.get("url"):
+                    clean_it = {
+                        "url": str(item.get("url"))[:500],
+                        "title": str(item.get("title") or "")[:120],
+                        "artist": str(item.get("artist") or "")[:80],
+                        "thumbnail": str(item.get("thumbnail") or "")[:500],
+                        "duration": int(item.get("duration") or 0),
+                        "platform": str(item.get("platform") or "")[:24],
+                        "ts": time.time(),
+                    }
+                    lst = [x for x in (ud.get("preview_history") or []) if isinstance(x, dict) and x.get("url") != clean_it["url"]]
+                    lst.insert(0, clean_it)
+                    ud["preview_history"] = lst[:24]
+            elif action == "del_preview":
+                u = str(payload.get("url") or "")
+                ud["preview_history"] = [x for x in (ud.get("preview_history") or []) if isinstance(x, dict) and x.get("url") != u]
+            elif action == "clear_preview":
+                ud["preview_history"] = []
+            elif action == "add_watchlist":
+                item = payload.get("item")
+                if isinstance(item, dict) and item.get("url"):
+                    clean_it = {
+                        "url": str(item.get("url"))[:500],
+                        "title": str(item.get("title") or "")[:120],
+                        "parsed_title": str(item.get("parsed_title") or "")[:120],
+                        "artist": str(item.get("artist") or "")[:80],
+                        "uploader": str(item.get("uploader") or "")[:80],
+                        "thumbnail": str(item.get("thumbnail") or "")[:500],
+                        "duration": int(item.get("duration") or 0),
+                        "platform": str(item.get("platform") or "")[:24],
+                        "ts": time.time(),
+                    }
+                    lst = [x for x in (ud.get("watchlist") or []) if isinstance(x, dict) and x.get("url") != clean_it["url"]]
+                    lst.insert(0, clean_it)
+                    ud["watchlist"] = lst[:60]
+            elif action == "del_watchlist":
+                u = str(payload.get("url") or "")
+                ud["watchlist"] = [x for x in (ud.get("watchlist") or []) if isinstance(x, dict) and x.get("url") != u]
+            elif action == "clear_watchlist":
+                ud["watchlist"] = []
+            _storage.save_user_data(ud)
+            self._send_json(
+                {
+                    "ok": True,
+                    "search_history": ud.get("search_history") or [],
+                    "preview_history": ud.get("preview_history") or [],
+                    "watchlist": ud.get("watchlist") or [],
+                }
+            )
+            return
+
+        if path == "/api/remote/config":
+            import secrets as _sec
+
+            with _REMOTE_LOCK:
+                if "enabled" in payload:
+                    _REMOTE_STATE["enabled"] = bool(payload.get("enabled"))
+                if _REMOTE_STATE["enabled"] and (not _REMOTE_STATE["pair_code"] or payload.get("rotate")):
+                    _REMOTE_STATE["pair_code"] = f"{_sec.randbelow(900000) + 100000}"
+                if not _REMOTE_STATE["enabled"]:
+                    _REMOTE_STATE["commands"].clear()
+                res_out = {
+                    "ok": True,
+                    "enabled": _REMOTE_STATE["enabled"],
+                    "pair_code": _REMOTE_STATE["pair_code"],
+                }
+            self._send_json(res_out)
+            return
+
+        if path == "/api/remote/report":
+            with _REMOTE_LOCK:
+                if _REMOTE_STATE["enabled"]:
+                    _REMOTE_STATE["now_playing"] = payload.get("now_playing") if isinstance(payload.get("now_playing"), dict) else None
+                    _REMOTE_STATE["updated_at"] = time.time()
+            self._send_json({"ok": True})
+            return
+
+        if path == "/api/remote/command":
+            global _REMOTE_CMD_SEQ
+            code = str(payload.get("code") or "").strip()
+            act = str(payload.get("action") or "").strip().lower()
+            if act not in ("play", "pause", "toggle", "next", "prev", "seek", "volume", "play_track"):
+                self._send_error_json(400, "不支持的遥控指令")
+                return
+            with _REMOTE_LOCK:
+                if not _REMOTE_STATE["enabled"]:
+                    self._send_error_json(403, "主机尚未开启跨设备播放控制")
+                    return
+                if auth["role"] == "guest" and code != _REMOTE_STATE["pair_code"]:
+                    self._send_error_json(403, "配对码不正确，请检查主机设置中的 6 位配对码")
+                    return
+                _REMOTE_CMD_SEQ += 1
+                _REMOTE_STATE["commands"].append(
+                    {"id": _REMOTE_CMD_SEQ, "action": act, "value": payload.get("value"), "ts": time.time()}
+                )
+                if len(_REMOTE_STATE["commands"]) > 30:
+                    _REMOTE_STATE["commands"] = _REMOTE_STATE["commands"][-30:]
+            self._send_json({"ok": True, "cmd_id": _REMOTE_CMD_SEQ})
+            return
+
+        if path.startswith("/api/track/") and path.endswith("/art-cover"):
+            tid = path[len("/api/track/") : -len("/art-cover")].strip("/")
+            _, by_id, _ = scan_library()
+            tr = by_id.get(tid)
+            if not tr:
+                self._send_error_json(404, "未找到该歌曲")
+                return
+            act = str(payload.get("action") or "regenerate").strip().lower()
+            ud = _storage.load_user_data()
+            seeds = dict(ud.get("art_seeds") or {})
+            disabled = set(ud.get("art_disabled") or [])
+            if act == "reset_brand":
+                disabled.add(tid)
+                (CACHE_DIR / "custom_covers" / f"{tid}.jpg").unlink(missing_ok=True)
+                _art_cover.clear_art_cache_for_track(tid)
+            elif act == "enable_art":
+                disabled.discard(tid)
+            else:
+                disabled.discard(tid)
+                seeds[tid] = int(seeds.get(tid) or 0) + 1
+                _art_cover.clear_art_cache_for_track(tid)
+                _art_cover.generate_personalized_cover(tr, seed=seeds[tid], force=True)
+            ud["art_seeds"] = seeds
+            ud["art_disabled"] = sorted(disabled)
+            _storage.save_user_data(ud)
+            invalidate_scan_cache()
+            self._send_json({"ok": True, "art_seed": int(seeds.get(tid) or 0), "art_disabled": tid in disabled})
             return
 
         if path == "/api/smart/resolve":
@@ -2145,7 +2954,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                 return
             resolved = _smart_resolve_query(rec["query"], source=source)
             meta = dict(resolved.get("meta") or {})
-            meta.update({"title": rec["title"], "artist": rec["artist"], "album": rec.get("album") or "", "cover_url": rec.get("cover_url") or meta.get("cover_url") or "", "source_app": "听歌识曲"})
+            meta.update({"title": rec["title"], "artist": rec["artist"], "album": rec.get("album") or "", "cover_url": rec.get("cover_url") or meta.get("cover_url") or "", "source_app": "听歌识曲", "exact_match": True})
             resolved.update({"meta": meta, "matched": True, "recognized": rec})
             self._send_json(resolved)
             return
@@ -2186,6 +2995,8 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                 all_pages=bool(payload.get("all_pages", False)),
                 override_meta=payload.get("override_meta") if isinstance(payload.get("override_meta"), dict) else None,
                 target_playlist_id=str(payload.get("target_playlist_id") or "").strip(),
+                candidate_title=str(payload.get("candidate_title") or "").strip(),
+                candidate_uploader=str(payload.get("candidate_uploader") or "").strip(),
             )
             self._send_json({"task": task}, status=202)
             return
@@ -2212,7 +3023,45 @@ class MusicStationHandler(BaseHTTPRequestHandler):
             counts[tid] = int(counts.get(tid, 0)) + 1
             data["play_counts"] = counts
             _storage.save_user_data(data)
+            _storage.db_record_play(tid)
             self._send_json({"id": tid, "play_count": counts[tid]})
+            return
+
+        if path == "/api/lyrics/search":
+            q_title = (payload.get("title") or payload.get("query") or "").strip()
+            q_artist = (payload.get("artist") or "").strip()
+            dur = float(payload.get("duration") or 0.0)
+            if not q_title:
+                self._send_error_json(400, "请输入要搜索的歌名或关键词")
+                return
+            cands, had_net = _media.search_lrclib_candidates(q_title, q_artist, duration=dur, limit=8)
+            self._send_json({"ok": True, "candidates": cands, "network_failed": not had_net})
+            return
+
+        if path.startswith("/api/lyrics/") and path.endswith("/apply"):
+            tid = path[len("/api/lyrics/") : -len("/apply")].strip("/")
+            _, by_id, _ = scan_library()
+            track = by_id.get(tid)
+            if not track:
+                self._send_error_json(404, "未找到该音频")
+                return
+            synced = (payload.get("synced_lyrics") or "").strip()
+            plain = (payload.get("plain_lyrics") or "").strip()
+            lrc_dir = CACHE_DIR / "lyrics"
+            lrc_dir.mkdir(parents=True, exist_ok=True)
+            if synced:
+                (lrc_dir / f"{tid}.lrc").write_text(synced, encoding="utf-8")
+                (lrc_dir / f"{tid}.plain.txt").unlink(missing_ok=True)
+                (lrc_dir / f"{tid}.miss").unlink(missing_ok=True)
+            elif plain:
+                (lrc_dir / f"{tid}.plain.txt").write_text(plain, encoding="utf-8")
+                (lrc_dir / f"{tid}.lrc").unlink(missing_ok=True)
+                (lrc_dir / f"{tid}.miss").unlink(missing_ok=True)
+            else:
+                self._send_error_json(400, "所选候选歌词为空")
+                return
+            invalidate_scan_cache()
+            self._send_json(_media.parse_lyrics(track, auto_fetch=False, force_refresh=False))
             return
 
         if path.startswith("/api/lyrics/"):
@@ -2225,6 +3074,12 @@ class MusicStationHandler(BaseHTTPRequestHandler):
             if "offset" in payload:
                 data = _storage.load_user_data()
                 data["lyrics_offsets"][tid] = round(float(payload.get("offset") or 0.0), 2)
+                _storage.save_user_data(data)
+            if "rate" in payload:
+                data = _storage.load_user_data()
+                rates = data.get("lyrics_rates") or {}
+                rates[tid] = round(max(0.85, min(1.18, float(payload.get("rate") or 1.0))), 4)
+                data["lyrics_rates"] = rates
                 _storage.save_user_data(data)
             if "raw_lrc" in payload:
                 lrc_txt = (payload.get("raw_lrc") or "").strip()
@@ -2258,7 +3113,8 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                 tr = by_id.get(t["id"])
                 if not tr:
                     continue
-                if not tr["has_cover"] and _media.fetch_itunes_cover(tr, force=False, invalidate_fn=invalidate_scan_cache):
+                need_cov = (not tr["has_cover"]) or bool(tr.get("cover_is_landscape"))
+                if need_cov and _media.fetch_itunes_cover(tr, force=bool(tr.get("cover_is_landscape")), invalidate_fn=invalidate_scan_cache):
                     cov_ok += 1
                 if _media.fetch_lrclib_lyrics(tr, force=False, invalidate_fn=invalidate_scan_cache):
                     lrc_ok += 1

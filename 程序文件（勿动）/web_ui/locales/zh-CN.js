@@ -254,7 +254,7 @@
 
     'settings.title': '设置中心',
     'settings.back': '返回',
-    'settings.cat.appearance': '外观与动效',
+    'settings.cat.appearance': '外观与语言',
     'settings.cat.language': '语言',
     'settings.cat.typography': '字体与排版',
     'settings.cat.playback': '播放设置',

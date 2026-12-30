@@ -8,29 +8,33 @@
 
   const DEFAULTS = {
     schema_version: SCHEMA_VERSION,
-    themeMode: 'light', // system | light | dark
-    motion: 'full', // full | lite | off
+    themeMode: 'dark', // dark (默认) | light | system
+    defaultCover: 'auto', // 固化默认：自动个性化液态艺术封面
+    motion: 'full', // 固化默认：完整动效（自动尊重系统减少动态设置）
+    visualizerMode: 'adaptive', // quiet | soft | adaptive | immersive
     language: 'system', // system | zh-CN | en | ja | zh-TW
-    uiFont: 'system', // system | sans | rounded | serif
-    uiFontSize: 'md', // sm | md | lg | xl
-    lyricsFont: 'system', // system | sans | rounded | serif
-    lyricsSize: 'md', // sm | md | lg | xl
-    lyricsAlign: 'left', // left | center | right
+    uiFont: 'system',
+    uiFontSize: 'md',
+    lyricsFont: 'system',
+    lyricsSize: 'md',
+    lyricsAlign: 'left',
     lyricsAutoScroll: true,
-    lyricsEmphasis: 'glow', // glow | scale | clean
-    lyricsDefaultDisplay: 'disc', // disc | square | lyrics
-    streamQuality: 'auto', // auto | mp3 | smooth
-    repeat: 'all', // all | one | off
+    lyricsEmphasis: 'glow',
+    lyricsDefaultDisplay: 'disc',
+    streamQuality: 'auto',
+    repeat: 'all',
     shuffle: false,
     rememberVolume: true,
     rememberTrack: true,
     rememberPosition: true,
-    resumeOnStart: 'ready', // off | ready | auto
+    resumeOnStart: 'ready',
   };
 
   const ENUMS = {
     themeMode: ['system', 'light', 'dark'],
+    defaultCover: ['auto', 'eclipse', 'daybreak', 'liquid', 'custom'],
     motion: ['full', 'lite', 'off'],
+    visualizerMode: ['quiet', 'soft', 'adaptive', 'immersive'],
     language: ['system', 'zh-CN', 'en', 'ja', 'zh-TW'],
     uiFont: ['system', 'sans', 'rounded', 'serif'],
     uiFontSize: ['sm', 'md', 'lg', 'xl'],
@@ -146,6 +150,7 @@
     savePrefs(prefs);
     applyTypographyAndLyricsPrefs();
     if (LM.motion) LM.motion.applyMotionLevel(prefs.motion);
+    if (LM.visualizer && LM.visualizer.setMode) LM.visualizer.setMode(prefs.visualizerMode);
 
     const resolvedTheme = resolveTheme(prefs.themeMode);
     if (LM.ctx && LM.ctx.applyTheme) {
@@ -220,8 +225,16 @@
     if (!track) return;
 
     const audio = LM.ctx.audio;
-    st.queue = st.allTracks.slice();
-    st.queueIdx = Math.max(0, st.queue.findIndex((x) => x.id === track.id));
+    if (!st.queue || !st.queue.length) {
+      st.queue = st.allTracks.slice();
+    }
+    const existingIdx = st.queue.findIndex((x) => x.id === track.id);
+    if (existingIdx >= 0) {
+      st.queueIdx = existingIdx;
+    } else {
+      st.queue = st.allTracks.slice();
+      st.queueIdx = Math.max(0, st.queue.findIndex((x) => x.id === track.id));
+    }
     st.currentTrack = track;
     audio.src = `/api/stream/${track.id}?format=${encodeURIComponent(st.streamQuality)}`;
     LM.ctx.syncNowPlayingUI(track);
@@ -245,46 +258,30 @@
     );
   }
 
-  // ---------- 设置中心 UI ----------
+  // ---------- 精简 4 分类设置中心 UI（剔除繁琐低价值旋钮，直接固化最优默认参数） ----------
   const CATEGORIES = [
     {
       id: 'appearance',
       key: 'settings.cat.appearance',
+      fallback: '外观与语言',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
-    },
-    {
-      id: 'language',
-      key: 'settings.cat.language',
-      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 000 18M12 3a14.5 14.5 0 010 18"/></svg>',
-    },
-    {
-      id: 'typography',
-      key: 'settings.cat.typography',
-      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg>',
     },
     {
       id: 'playback',
       key: 'settings.cat.playback',
+      fallback: '播放体验',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4V8z" fill="currentColor" stroke="none"/></svg>',
-    },
-    {
-      id: 'lyrics',
-      key: 'settings.cat.lyrics',
-      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h12M4 17h9"/></svg>',
     },
     {
       id: 'library',
       key: 'settings.cat.library',
+      fallback: '曲库与缓存',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>',
-    },
-    {
-      id: 'data',
-      key: 'settings.cat.data',
-      icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12M8 11l4 4 4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>',
     },
     {
       id: 'about',
       key: 'settings.cat.about',
+      fallback: '关于',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>',
     },
   ];
@@ -353,206 +350,105 @@
     if (activeCategory === 'appearance') {
       return `
         <div class="set-card">
-          <h4>${esc(t('settings.themeTitle'))}</h4>
-          <p class="set-desc">${esc(t('settings.themeDesc'))}</p>
+          <h4>外观主题</h4>
+          <p class="set-desc">默认采用黑曜深色；白天模式采用低饱和冰川冷雾银蓝琉璃，柔和护眼。</p>
           ${choicePills(
             'themeMode',
             [
-              { val: 'system', label: t('settings.themeSystem') },
-              { val: 'light', label: t('settings.themeLight') },
-              { val: 'dark', label: t('settings.themeDark') },
+              { val: 'dark', label: '黑曜深色（默认）' },
+              { val: 'light', label: '冰川浅色' },
+              { val: 'system', label: t('settings.themeSystem', '跟随系统') },
             ],
             prefs.themeMode
           )}
         </div>
         <div class="set-card">
-          <h4>${esc(t('settings.motionTitle'))}</h4>
-          <p class="set-desc">${esc(t('settings.motionDesc'))}</p>
+          <h4>实时律动视觉</h4>
+          <p class="set-desc">随真实播放音频驱动液态极光、黑胶声纹与流光进度，暂停与后台自动停机节能。</p>
           ${choicePills(
-            'motion',
+            'visualizerMode',
             [
-              { val: 'full', label: t('settings.motionFull') },
-              { val: 'lite', label: t('settings.motionLite') },
-              { val: 'off', label: t('settings.motionOff') },
+              { val: 'quiet', label: '静谧' },
+              { val: 'soft', label: '柔和' },
+              { val: 'adaptive', label: '自适应（默认）' },
+              { val: 'immersive', label: '沉浸' },
             ],
-            prefs.motion
+            prefs.visualizerMode
           )}
         </div>
-      `;
-    }
-
-    if (activeCategory === 'language') {
-      return `
         <div class="set-card">
-          <h4>${esc(t('settings.langTitle'))}</h4>
-          <p class="set-desc">${esc(t('settings.langDesc'))}</p>
-          <div class="set-lang-grid">
-            ${[
-              { val: 'system', label: t('settings.langSystem'), sub: 'Auto' },
-              { val: 'zh-CN', label: '简体中文', sub: 'zh-CN' },
-              { val: 'en', label: 'English', sub: 'en' },
-              { val: 'ja', label: '日本語', sub: 'ja' },
-              { val: 'zh-TW', label: '繁體中文', sub: 'zh-TW' },
-            ]
-              .map(
-                (item) => `
-                  <button type="button" class="set-lang-card ${prefs.language === item.val ? 'active' : ''}" data-set-key="language" data-set-val="${item.val}">
-                    <strong>${esc(item.label)}</strong>
-                    <span>${esc(item.sub)}</span>
-                  </button>
-                `
-              )
-              .join('')}
-          </div>
-        </div>
-      `;
-    }
-
-    if (activeCategory === 'typography') {
-      const fonts = [
-        { val: 'system', label: t('settings.font.system') },
-        { val: 'sans', label: t('settings.font.sans') },
-        { val: 'rounded', label: t('settings.font.rounded') },
-        { val: 'serif', label: t('settings.font.serif') },
-      ];
-      const sizes = [
-        { val: 'sm', label: t('settings.size.sm') },
-        { val: 'md', label: t('settings.size.md') },
-        { val: 'lg', label: t('settings.size.lg') },
-        { val: 'xl', label: t('settings.size.xl') },
-      ];
-      return `
-        <div class="set-card">
-          <h4>${esc(t('settings.fontUiTitle'))}</h4>
-          <p class="set-desc">${esc(t('settings.fontUiDesc'))}</p>
-          ${choicePills('uiFont', fonts, prefs.uiFont)}
-        </div>
-        <div class="set-card">
-          <h4>${esc(t('settings.fontSizeTitle'))}</h4>
-          <p class="set-desc">${esc(t('settings.fontSizeDesc'))}</p>
-          ${choicePills('uiFontSize', sizes, prefs.uiFontSize)}
-        </div>
-        <div class="set-card">
-          <h4>${esc(t('settings.fontLyricsTitle'))}</h4>
-          <p class="set-desc">${esc(t('settings.fontLyricsDesc'))}</p>
-          ${choicePills('lyricsFont', fonts, prefs.lyricsFont)}
-        </div>
-        <div class="set-card set-preview-card">
-          <div class="set-preview-label">${esc(t('settings.fontPreviewTitle'))}</div>
-          <div class="set-preview-ui">${esc(t('settings.fontPreviewUi'))}</div>
-          <div class="set-preview-lyrics">${esc(t('settings.fontPreviewLyrics'))}</div>
+          <h4>${esc(t('settings.langTitle', '界面语言'))}</h4>
+          ${choicePills(
+            'language',
+            [
+              { val: 'system', label: t('settings.langSystem', '跟随系统') },
+              { val: 'zh-CN', label: '简体中文' },
+              { val: 'en', label: 'English' },
+              { val: 'ja', label: '日本語' },
+              { val: 'zh-TW', label: '繁體中文' },
+            ],
+            prefs.language
+          )}
         </div>
       `;
     }
 
     if (activeCategory === 'playback') {
+      const pp = LM.playbackPro ? LM.playbackPro.getPrefs() : { gapless: true, crossfadeSec: 0, loudnessNorm: false, remoteRole: 'off', remoteCode: '' };
+      const sleepTxt = LM.playbackPro ? LM.playbackPro.getSleepSummary() : '已关闭';
       return `
         <div class="set-card">
-          <h4>${esc(t('settings.playbackQuality'))}</h4>
-          <p class="set-desc">${esc(t('settings.playbackQualityDesc'))}</p>
-          <select class="am-select" data-set-select="streamQuality">
-            <option value="auto" ${prefs.streamQuality === 'auto' ? 'selected' : ''}>${esc(t('settings.qualityAuto'))}</option>
-            <option value="mp3" ${prefs.streamQuality === 'mp3' ? 'selected' : ''}>${esc(t('settings.qualityMp3'))}</option>
-            <option value="smooth" ${prefs.streamQuality === 'smooth' ? 'selected' : ''}>${esc(t('settings.qualitySmooth'))}</option>
-          </select>
-        </div>
-        <div class="set-card">
-          <h4>${esc(t('settings.playbackMode'))}</h4>
-          ${choicePills(
-            'repeat',
-            [
-              { val: 'all', label: t('settings.repeatAll') },
-              { val: 'one', label: t('settings.repeatOne') },
-              { val: 'off', label: t('settings.repeatOff') },
-            ],
-            prefs.repeat
-          )}
+          <h4>声音与过渡</h4>
+          <p class="set-desc">无缝连播、断点续播与最高无损直出已默认优化开启；下列选项按听感偏好自由调节。</p>
+          ${toggleSwitch('proLoudness', !!pp.loudnessNorm, '无损音量均衡（按 LUFS 平衡不同歌曲响度，默认关闭）')}
           <div style="margin-top:12px;">
-            ${toggleSwitch('shuffle', prefs.shuffle, t('settings.shuffleDefault'))}
+            <div class="set-sub-label">歌曲淡入淡出</div>
+            <div class="set-pills">
+              ${[
+                { v: 0, l: '关闭' },
+                { v: 1.5, l: '1.5 秒' },
+                { v: 3, l: '3 秒' },
+                { v: 5, l: '5 秒' },
+              ].map((x) => `<button type="button" class="set-pill ${Number(pp.crossfadeSec) === x.v ? 'active' : ''}" data-pro-fade="${x.v}">${x.l}</button>`).join('')}
+            </div>
           </div>
         </div>
         <div class="set-card">
-          ${toggleSwitch('rememberVolume', prefs.rememberVolume, t('settings.rememberVolume'))}
-          ${toggleSwitch('rememberTrack', prefs.rememberTrack, t('settings.rememberTrack'))}
-          ${toggleSwitch('rememberPosition', prefs.rememberPosition, t('settings.rememberPos'))}
-          <div style="margin-top:12px;">
-            <div class="set-sub-label">${esc(t('settings.resumeOnStart'))}</div>
-            <select class="am-select" data-set-select="resumeOnStart">
-              <option value="off" ${prefs.resumeOnStart === 'off' ? 'selected' : ''}>${esc(t('settings.resumeOff'))}</option>
-              <option value="ready" ${prefs.resumeOnStart === 'ready' ? 'selected' : ''}>${esc(t('settings.resumeReady'))}</option>
-              <option value="auto" ${prefs.resumeOnStart === 'auto' ? 'selected' : ''}>${esc(t('settings.resumeAuto'))}</option>
-            </select>
+          <h4>睡眠定时（当前：${esc(sleepTxt)}）</h4>
+          <div class="set-pills">
+            <button type="button" class="set-pill" data-pro-sleep="off">关闭</button>
+            <button type="button" class="set-pill" data-pro-sleep="after_track">本曲结束后停止</button>
+            <button type="button" class="set-pill" data-pro-sleep="15">15 分钟</button>
+            <button type="button" class="set-pill" data-pro-sleep="30">30 分钟</button>
+            <button type="button" class="set-pill" data-pro-sleep="60">60 分钟</button>
           </div>
-        </div>
-      `;
-    }
-
-    if (activeCategory === 'lyrics') {
-      return `
-        <div class="set-card">
-          <h4>${esc(t('settings.fontLyricsTitle'))}</h4>
-          ${choicePills(
-            'lyricsFont',
-            [
-              { val: 'system', label: t('settings.font.system') },
-              { val: 'sans', label: t('settings.font.sans') },
-              { val: 'rounded', label: t('settings.font.rounded') },
-              { val: 'serif', label: t('settings.font.serif') },
-            ],
-            prefs.lyricsFont
-          )}
-        </div>
-        <div class="set-card">
-          <h4>${esc(t('settings.lyricsSize'))}</h4>
-          ${choicePills(
-            'lyricsSize',
-            [
-              { val: 'sm', label: t('settings.size.sm') },
-              { val: 'md', label: t('settings.size.md') },
-              { val: 'lg', label: t('settings.size.lg') },
-              { val: 'xl', label: t('settings.size.xl') },
-            ],
-            prefs.lyricsSize
-          )}
-        </div>
-        <div class="set-card">
-          <h4>${esc(t('settings.lyricsAlign'))}</h4>
-          ${choicePills(
-            'lyricsAlign',
-            [
-              { val: 'left', label: t('settings.alignLeft') },
-              { val: 'center', label: t('settings.alignCenter') },
-              { val: 'right', label: t('settings.alignRight') },
-            ],
-            prefs.lyricsAlign
-          )}
-        </div>
-        <div class="set-card">
-          <h4>${esc(t('settings.lyricsEmphasis'))}</h4>
-          ${choicePills(
-            'lyricsEmphasis',
-            [
-              { val: 'glow', label: t('settings.emphGlow') },
-              { val: 'scale', label: t('settings.emphScale') },
-              { val: 'clean', label: t('settings.emphClean') },
-            ],
-            prefs.lyricsEmphasis
-          )}
-          <div style="margin-top:12px;">
-            ${toggleSwitch('lyricsAutoScroll', prefs.lyricsAutoScroll, t('settings.lyricsAutoScroll'))}
+          <div style="margin-top:10px;display:flex;gap:6px;align-items:center;">
+            <input type="number" id="settings-sleep-custom" class="dialog-input" min="1" max="360" placeholder="自定义分钟 (1~360)" style="max-width:165px;margin:0;padding:6px 10px;font-size:12.5px;" />
+            <button type="button" class="am-btn-glass btn-xs" data-set-act="pro-sleep-custom">设定定时</button>
           </div>
         </div>
         <div class="set-card">
-          <h4>${esc(t('settings.lyricsDefaultDisplay'))}</h4>
-          ${choicePills(
-            'lyricsDefaultDisplay',
-            [
-              { val: 'disc', label: t('settings.dispDisc') },
-              { val: 'square', label: t('settings.dispSquare') },
-              { val: 'lyrics', label: t('settings.dispLyrics') },
-            ],
-            prefs.lyricsDefaultDisplay
-          )}
+          <h4>跨设备播放联动（可选）</h4>
+          <p class="set-desc">开启后凭 6 位配对码支持手机遥控电脑播放，默认关闭。</p>
+          ${!isGuest
+            ? `
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+                <button type="button" class="${pp.remoteRole === 'host' ? 'am-btn-red' : 'am-btn-tint'} btn-xs" data-set-act="remote-host-toggle">
+                  ${pp.remoteRole === 'host' ? '关闭本机被控' : '开启本机播放联动'}
+                </button>
+                ${pp.remoteRole === 'host' && pp.remoteCode
+                  ? `<span class="set-sub-label" style="margin:0;">配对码：<strong style="font-size:15px;letter-spacing:0.12em;">${esc(pp.remoteCode)}</strong></span>
+                     <button type="button" class="am-btn-glass btn-xs" data-set-act="remote-host-rotate">刷新</button>`
+                  : ''}
+              </div>
+            `
+            : `
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+                <input type="text" id="settings-remote-code" class="dialog-input" style="max-width:140px;margin:0;padding:6px 10px;font-size:13px;" placeholder="输入 6 位配对码" value="${esc(pp.remoteCode || '')}" maxlength="6" />
+                <button type="button" class="am-btn-tint btn-xs" data-set-act="remote-pair-ctrl">连接遥控</button>
+                ${pp.remoteRole !== 'off' ? `<button type="button" class="am-btn-glass btn-xs" data-set-act="remote-pair-off">断开</button>` : ''}
+              </div>
+            `}
         </div>
       `;
     }
@@ -567,23 +463,20 @@
       const info = hostLibraryInfo;
       const cache = info.cache || { transcode: { bytes: 0, count: 0 }, covers: { bytes: 0, count: 0 }, lyrics: { bytes: 0, count: 0 }, total_bytes: 0 };
       const folders = info.folders || [];
-      const drives = info.drives || [];
       const exTracks = info.excluded_tracks || [];
-      const exFolders = info.excluded_folders || [];
 
       return `
         <div class="set-card">
-          <h4>${esc(t('settings.libBuiltin'))}</h4>
+          <h4>音乐目录与一键整理</h4>
           <div class="delete-path-box">${esc(info.archive_dir || '')}</div>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="am-btn-glass btn-xs" data-set-act="open-folders">${esc(t('nav.manageFolders'))}</button>
-            <button type="button" class="am-btn-tint btn-xs" data-set-act="full-scan">${esc(t('nav.fullScan'))}</button>
+            <button type="button" class="am-btn-glass btn-xs" data-set-act="open-folders">${esc(t('nav.manageFolders', '管理目录'))}</button>
+            <button type="button" class="am-btn-tint btn-xs" data-set-act="full-scan">${esc(t('nav.fullScan', '全盘扫描'))}</button>
+            <button type="button" class="am-btn-red btn-xs" data-set-act="open-organizer">一键整理音乐信息</button>
+            ${info.has_organize_undo ? `<button type="button" class="am-btn-glass btn-xs" data-set-act="undo-organize">撤销上次整理</button>` : ''}
           </div>
-        </div>
-        <div class="set-card">
-          <h4>${esc(t('settings.libFolders'))} (${folders.length})</h4>
           ${folders.length
-            ? folders
+            ? `<div style="margin-top:10px;">${folders
                 .map(
                   (f) => `
                     <div class="folder-row" style="margin-top:6px;">
@@ -592,58 +485,18 @@
                     </div>
                   `
                 )
-                .join('')
-            : `<p class="set-desc">—</p>`}
-        </div>
-        <div class="set-card">
-          <h4>${esc(t('settings.libUsb'))} (${drives.length})</h4>
-          ${toggleSwitch('hostScanUsb', !!info.scan_usb, t('settings.libScanUsb'))}
-          ${drives.length
-            ? drives
-                .map((d) => `<div class="folder-row" style="margin-top:6px;"><div><strong>${esc(d.display_name)}</strong><div class="folder-row-path">${d.track_count} ${esc(t('common.songsUnit'))} · ${d.free_gb} GB / ${d.total_gb} GB</div></div></div>`)
-                .join('')
+                .join('')}</div>`
             : ''}
+          <div style="margin-top:10px;">
+            ${toggleSwitch('hostScanUsb', !!info.scan_usb, t('settings.libScanUsb', '插入 U 盘时自动识别其中的音乐'))}
+          </div>
         </div>
-        <div class="set-card">
-          <h4>${esc(t('settings.libExcludedTracks'))} (${exTracks.length})</h4>
-          ${exTracks.length
-            ? `
-              <div style="margin-bottom:8px;">
-                <button type="button" class="am-btn-tint btn-xs" data-set-act="restore-all-tracks">${esc(t('excl.restoreAll'))}</button>
-              </div>
-              ${exTracks
-                .map(
-                  (it) => `
-                    <div class="folder-row" style="margin-top:5px;">
-                      <div style="min-width:0;flex:1;"><strong>${esc(it.title || it.id)}</strong><div class="folder-row-path">${esc(it.artist || '')}</div></div>
-                      <button type="button" class="am-btn-glass btn-xs" data-set-restore-track="${esc(it.id)}">${esc(t('excl.restoreOne'))}</button>
-                    </div>
-                  `
-                )
-                .join('')}
-            `
-            : `<p class="set-desc">${esc(t('excl.empty'))}</p>`}
-        </div>
-        <div class="set-card">
-          <h4>${esc(t('settings.libExcludedFolders'))} (${exFolders.length})</h4>
-          ${exFolders.length
-            ? `
-              <div style="margin-bottom:8px;">
-                <button type="button" class="am-btn-tint btn-xs" data-set-act="restore-all-folders">${esc(t('settings.libRestoreAllFolders'))}</button>
-              </div>
-              ${exFolders
-                .map(
-                  (p) => `
-                    <div class="folder-row" style="margin-top:5px;">
-                      <div class="folder-row-path" style="flex:1;">${esc(p)}</div>
-                      <button type="button" class="am-btn-glass btn-xs" data-set-restore-folder="${esc(p)}">${esc(t('settings.libRestoreFolder'))}</button>
-                    </div>
-                  `
-                )
-                .join('')}
-            `
-            : `<p class="set-desc">${esc(t('settings.libNoExcludedFolders'))}</p>`}
-        </div>
+        ${exTracks.length
+          ? `<div class="set-card">
+              <h4>已移出曲库的歌曲 (${exTracks.length})</h4>
+              <button type="button" class="am-btn-tint btn-xs" data-set-act="restore-all-tracks">${esc(t('excl.restoreAll'))}</button>
+            </div>`
+          : ''}
         <div class="set-card">
           <h4>${esc(t('settings.cacheTitle'))} · ${fmtBytes(cache.total_bytes)}</h4>
           <div class="delete-alert safe">${esc(t('settings.cacheSafeNote'))}</div>
@@ -657,62 +510,24 @@
       `;
     }
 
-    if (activeCategory === 'data') {
-      return `
-        <div class="set-card">
-          <p class="set-desc">${esc(t('settings.dataScopeNote'))}</p>
-          <div class="set-action-row">
-            <div>
-              <strong>${esc(t('settings.exportConfig'))}</strong>
-              <p class="set-desc">${esc(t('settings.exportDesc'))}</p>
-            </div>
-            <button type="button" class="am-btn-tint btn-xs" data-set-act="export-config">${esc(t('settings.exportConfig'))}</button>
-          </div>
-          <div class="set-action-row">
-            <div>
-              <strong>${esc(t('settings.importConfig'))}</strong>
-              <p class="set-desc">${esc(t('settings.importDesc'))}</p>
-            </div>
-            <label class="am-btn-glass btn-xs" style="cursor:pointer;">
-              ${esc(t('settings.importConfig'))}
-              <input type="file" id="settings-import-file" accept=".json,application/json" hidden />
-            </label>
-          </div>
-          <div class="set-action-row">
-            <div>
-              <strong>${esc(t('settings.resetConfig'))}</strong>
-              <p class="set-desc">${esc(t('settings.resetDesc'))}</p>
-            </div>
-            <button type="button" class="am-btn-danger btn-xs" data-set-act="reset-config">${esc(t('settings.resetConfig'))}</button>
-          </div>
-        </div>
-      `;
-    }
-
     // About
     return `
       <div class="set-card set-about-hero">
         <img src="/icon.svg?v=300" alt="LiquidMusic" class="set-about-logo" />
         <div>
           <h3 style="margin:0 0 4px;">LiquidMusic</h3>
-          <div class="set-about-ver">${esc(t('settings.aboutVersion'))}: <strong>v3.0.1</strong> · ${esc(t('settings.aboutLicense'))}: <strong>MIT</strong></div>
+          <div class="set-about-ver">${esc(t('settings.aboutVersion'))}: <strong>v3.1.0</strong> · ${esc(t('settings.aboutLicense'))}: <strong>MIT</strong></div>
           <p class="set-desc" style="margin-top:8px;">${esc(t('settings.aboutDesc'))}</p>
         </div>
       </div>
       <div class="set-card">
-        <h4>${esc(t('settings.aboutChangelog'))}</h4>
-        <ul class="set-changelog">
-          <li><strong>v3.0.1</strong> — 桌面端零重排 GPU 丝滑优化、扫码分享默认开放协作+一键只读保护、截图识别右上角清除、独立获取状态闭环与自动入歌单、启动自动热升级旧后台</li>
-          <li><strong>v3.0.0</strong> — 正式开源版：统一回收站安全删除与平滑切歌、局域网/二维码/跨网统一可撤销访客权限隔离、前后端模块化重构与开源合规清理</li>
-          <li><strong>v2.8.0</strong> — ${esc(t('settings.crystalRelease'))}</li>
-          <li><strong>v2.7.0</strong> — 设置中心、多语言运行时国际化（简/英/日/繁）、字体排版、播放与歌词设置、安全缓存清理与脱敏配置备份</li>
-          <li><strong>v2.6.0</strong> — 统一动效参数与按钮反馈、View Transitions 圆形扩散主题切换、光盘加减速保角、进度预览与大曲库虚拟滚动</li>
-          <li><strong>v2.5.0</strong> — 全视图长按/快捷键多选与 13 项批量操作、回收站安全删除与曲库排除恢复、歌曲排序、响应式待播清单与优化菜单</li>
-        </ul>
-      </div>
-      <div class="set-card">
-        <h4>${esc(t('settings.aboutThirdParty'))}</h4>
-        <p class="set-desc">FFmpeg (LGPL/GPL) · yt-dlp (Unlicense) · RapidOCR &amp; ONNX Runtime (Apache-2.0 / MIT) · ShazamIO (MIT) · segno (BSD-3-Clause) · LRCLIB Public API</p>
+        <div class="set-action-row">
+          <div>
+            <strong>${esc(t('settings.resetConfig', '恢复默认设置'))}</strong>
+            <p class="set-desc">将外观与播放偏好还原为出厂推荐值（绝不影响你的歌曲和歌单）。</p>
+          </div>
+          <button type="button" class="am-btn-glass btn-xs" data-set-act="reset-config">${esc(t('settings.resetConfig', '恢复默认'))}</button>
+        </div>
       </div>
     `;
   }
@@ -839,6 +654,9 @@
           }
           prefs[key] = val;
           applyAllPrefs(pill);
+          if (key === 'defaultCover' && LM.ctx && LM.ctx.onCoverStyleChanged) {
+            LM.ctx.onCoverStyleChanged();
+          }
           render();
           return;
         }
@@ -876,10 +694,79 @@
           return;
         }
 
+        const fadeBtn = e.target.closest('[data-pro-fade]');
+        if (fadeBtn && LM.playbackPro) {
+          LM.playbackPro.setPref('crossfadeSec', Number(fadeBtn.dataset.proFade));
+          render();
+          return;
+        }
+        const sleepBtn = e.target.closest('[data-pro-sleep]');
+        if (sleepBtn && LM.playbackPro) {
+          const v = sleepBtn.dataset.proSleep;
+          if (v === 'off') LM.playbackPro.setSleepTimer('off');
+          else if (v === 'after_track') LM.playbackPro.setSleepTimer('after_track');
+          else LM.playbackPro.setSleepTimer('minutes', Number(v));
+          render();
+          return;
+        }
+
         const actBtn = e.target.closest('[data-set-act]');
         if (!actBtn) return;
         const act = actBtn.dataset.setAct;
-        if (act === 'open-folders') {
+        if (act === 'pro-sleep-custom' && LM.playbackPro) {
+          const mins = Math.max(1, Math.min(360, Number($('settings-sleep-custom')?.value || 0)));
+          if (mins > 0) {
+            LM.playbackPro.setSleepTimer('minutes', mins);
+            render();
+          } else if (LM.ctx) {
+            LM.ctx.toast('请输入 1~360 之间的分钟数');
+          }
+        } else if (act === 'pro-ab-toggle' && LM.playbackPro) {
+          LM.playbackPro.setABPoint();
+          render();
+        } else if (act === 'pro-ab-clear' && LM.playbackPro) {
+          LM.playbackPro.clearAB();
+          render();
+        } else if (act === 'pro-mini-player' && LM.playbackPro) {
+          closeSettings();
+          LM.playbackPro.toggleDesktopMiniPlayer();
+        } else if (act === 'remote-host-toggle' && LM.playbackPro) {
+          const cur = LM.playbackPro.getPrefs().remoteRole === 'host';
+          await LM.playbackPro.configureRemoteHost(!cur, false);
+          render();
+        } else if (act === 'remote-host-rotate' && LM.playbackPro) {
+          await LM.playbackPro.configureRemoteHost(true, true);
+          render();
+        } else if ((act === 'remote-pair-ctrl' || act === 'remote-pair-disp') && LM.playbackPro) {
+          const code = ($('settings-remote-code')?.value || '').trim();
+          await LM.playbackPro.pairAsRemoteClient(act === 'remote-pair-disp' ? 'display' : 'controller', code);
+          render();
+        } else if (act === 'remote-pair-off' && LM.playbackPro) {
+          await LM.playbackPro.pairAsRemoteClient('off', '');
+          render();
+        } else if (act === 'open-organizer') {
+          closeSettings();
+          if (LM.organizer) LM.organizer.open(false);
+        } else if (act === 'undo-organize') {
+          if (LM.organizer) {
+            await LM.organizer.undoLastOrganize();
+            await refreshHostLibraryInfo();
+            render();
+          }
+        } else if (act === 'save-acoustid') {
+          const inp = $('settings-acoustid-input');
+          const keyVal = inp ? inp.value.trim() : '';
+          const res = await fetch('/api/settings/recognition', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ acoustid_api_key: keyVal }),
+          });
+          if (res.ok) {
+            if (LM.ctx) LM.ctx.toast(keyVal ? 'AcoustID Key 已保存' : '已清除 AcoustID Key');
+            await refreshHostLibraryInfo();
+            render();
+          }
+        } else if (act === 'open-folders') {
           closeSettings();
           const b = $('btn-open-folders');
           if (b) b.click();
@@ -932,6 +819,36 @@
       });
 
       contentEl.addEventListener('change', async (e) => {
+        if (e.target.id === 'settings-custom-cover-file') {
+          const f = e.target.files && e.target.files[0];
+          if (f) {
+            const reader = new FileReader();
+            reader.onload = async () => {
+              try {
+                const res = await fetch('/api/covers/default/custom', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ image_base64: String(reader.result || '') }),
+                });
+                const data = await res.json();
+                if (res.ok && data.ok) {
+                  prefs.defaultCover = 'custom';
+                  savePrefs(prefs);
+                  if (LM.ctx && LM.ctx.onCustomCoverUploaded) LM.ctx.onCustomCoverUploaded();
+                  if (LM.ctx) LM.ctx.toast('已设置自定义默认专辑封面');
+                  render();
+                } else {
+                  if (LM.ctx) LM.ctx.toast(data.error || '自定义封面上传失败');
+                }
+              } catch {
+                if (LM.ctx) LM.ctx.toast('自定义封面上传失败');
+              }
+            };
+            reader.readAsDataURL(f);
+          }
+          e.target.value = '';
+          return;
+        }
         if (e.target.id === 'settings-import-file') {
           const f = e.target.files && e.target.files[0];
           if (f) importConfigFile(f);
@@ -947,6 +864,14 @@
         const sw = e.target.closest('[data-set-toggle]');
         if (sw) {
           const key = sw.dataset.setToggle;
+          if (key === 'proGapless' && LM.playbackPro) {
+            LM.playbackPro.setPref('gapless', sw.checked);
+            return;
+          }
+          if (key === 'proLoudness' && LM.playbackPro) {
+            LM.playbackPro.setPref('loudnessNorm', sw.checked);
+            return;
+          }
           if (key === 'hostScanUsb') {
             await fetch('/api/settings/library', {
               method: 'POST',

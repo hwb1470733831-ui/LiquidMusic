@@ -6,18 +6,27 @@
 
 **轻量、优雅、以本地音乐为中心的跨设备无损音乐播放器**
 
-[![Version](https://img.shields.io/badge/release-v3.0.1-111827?style=flat-square)](docs/RELEASE_NOTES_v3.0.1.md)
+[![Version](https://img.shields.io/badge/release-v3.1.0-111827?style=flat-square)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2563eb?style=flat-square)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.10%2B-0f766e?style=flat-square)](#源码运行跨平台)
-[![Zero Framework](https://img.shields.io/badge/frontend-Vanilla%20HTML%2FCSS%2FJS-4f46e5?style=flat-square)](#技术架构)
+[![Windows Installer](https://img.shields.io/badge/Windows-Setup.exe%20%7C%20Portable.zip-0f766e?style=flat-square)](#立即下载与安装推荐普通用户)
+[![Zero Framework](https://img.shields.io/badge/frontend-Vanilla%20HTML%2FCSS%2FJS-4f46e5?style=flat-square)](#开发者工程与源码运行)
 
-[简体中文](README.md) · [English](README_EN.md) · [更新日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [贡献指南](CONTRIBUTING.md)
+[简体中文](README.md) · [English](README_EN.md) · [使用说明](使用说明.html) · [更新日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [贡献指南](CONTRIBUTING.md)
 
 </div>
 
 ---
 
-**LiquidMusic** 是一款专注于本地无损音乐资产管理的跨平台音乐播放器。它无需臃肿客户端、无需订阅或云端托管——在电脑上双击即可启动，通过手机、平板或任何浏览器即可优雅地翻阅透明实体 CD 唱片架、沉浸式旋转黑胶听歌，并安全地扫码分享给身边设备。
+**LiquidMusic** 是一款专注于本地无损音乐资产管理的跨设备音乐播放器。无需订阅、无需配置环境、无需敲任何命令行——在 Windows 上双击安装包或便携版即可打开独立音乐窗口，翻阅透明实体 CD 唱片架、欣赏真实音频驱动的实时律动黑胶与同步歌词，并支持长按空格轻量语音点歌与手机扫码无线共享。
+
+## 立即下载与安装（推荐普通用户）
+
+| 发行版本 | 适用人群 | 使用方式 |
+| :--- | :--- | :--- |
+| **`LiquidMusic-Setup.exe`**（Windows 安装版） | 大多数 Windows 用户（推荐） | 双击安装向导，自动创建桌面/开始菜单快捷方式；内置完整运行环境与 FFmpeg，零黑窗启动；**卸载默认保留用户音乐库** |
+| **`LiquidMusic-Portable.zip`**（绿色便携版） | 喜欢免安装或放入 U 盘随身携带的用户 | 解压到任意文件夹，双击 **`LiquidMusic.exe`** 即开即用，歌曲保存在同目录 `我的音乐库/` 中 |
+
+> 也可直接双击打开项目内的图文版 [**使用说明.html**](使用说明.html) 查看手势、语音口令与常见使用技巧。
 
 <div align="center">
   <img src="docs/screenshots/01_crystal_shelf_light.png" alt="LiquidMusic 透明实体 CD 唱片架（冰晶浅色）" width="100%" />
@@ -26,15 +35,14 @@
 
 ---
 
-## 核心特色
+## 核心特色（v3.1.0）
 
-- **透明实体 CD 唱片架**：斜向立体排列与正面聚焦翻阅，支持鼠标滚轮、拖拽、触控滑动与长按试听；浅色冰晶琉璃与深色黑曜水晶双主题无缝切换，采用 View Transitions 圆形扩散动效。
-- **大封面 × 旋转黑胶沉浸播放**：从底栏平滑展开，左侧大封面与物理加减速旋转黑胶唱片结合，右侧 60fps 逐行同步歌词（支持偏移微调、手动编辑 LRC 与方封面/平板待机模式）。
-- **本地无损音乐管理**：支持 `FLAC` / `WAV` / `ALAC` / `M4A` / `MP3` / `OGG` / `OPUS` / `APE`，自动扫描多目录与外接 U 盘，支持按需直推原生无损（iOS Safari 自动无损 ALAC 转流）与多格式导出。
-- **批量曲库管理与回收站安全删除**：全视图支持多选（长按 / `Ctrl` / `Shift` / `Ctrl+A`）与 13 项批量操作；「删除歌曲」默认优先将本地音频移入操作系统回收站并平滑切换正在播放的曲目，严格保护同目录共用封面与其他歌曲；不可回收设备必须二次确认绝不静默永久删除；同时保留「仅从曲库移除（保留本地文件）」次级选项与恢复入口。
-- **多设备扫码分享与严格权限隔离**：内置局域网二维码分享与可选跨网 HTTPS 分享，统一采用后端可信来源鉴权 + 可过期/可换新/可主动撤销的 `HttpOnly` 会话隔离——**访客严格只读**（浏览、搜索、播放、看歌词、个人临时队列、可选下载开关），严禁删除本地文件、修改歌单/收藏/元数据或操作主机目录。
-- **多语言、字体自定义与大曲库高性能**：运行时无缝切换 **简体中文 / English / 日本語 / 繁體中文**（不中断播放），支持 4 套字体族、4 档字号及独立歌词排版；零依赖虚拟滚动列表实测 10,000 首歌曲渲染低于 30ms。
-- **Windows 开箱即用**：双击 `双击启动音乐.bat` 即可无黑框以独立 App 窗口启动，零复杂部署。
+- **水晶黑胶唱机序章 → 镜面琉璃曲库 → 专辑目录 → 纯净沉浸播放**：全新现代极简透明水晶防尘盖黑胶唱机开场空间，配液态玻璃流光丝带与随播放自动落针/抬臂的机械唱臂；轻触唱机无缝展开 **4+1+4 对称翼展光学镜面 CoverFlow 水晶曲库**，点选同艺人专辑目录再丝滑滑出旋转虹彩光盘进入零波浪干扰的纯净沉浸播放，全程不断音。
+- **Obsidian 深夜 & Pearl 晨曦双光学主题**：默认深邃黑曜午夜蓝，浅色升级为冰川冷雾珍珠银蓝，并首次将沉浸播放与专辑目录全面贯通日夜通透美学。
+- **真实 Hi-Res 无损源流溯源与弹出式音质选择器**：提取阶段精准记录源流编码，原生 24-bit/48kHz Hi-Res FLAC 自动收录至 Hi-Res 无损专区，有损流媒体转封绝不造假；底部播放栏升级为 `Hi-Res` / `Lossless` / `HQ 320k` / `192k` 英文胶囊，点击弹出液态玻璃选择面板查看真实码率与位深后按需切换。
+- **智能歌词综合评分与波形进度预览**：支持原版与衍生版本综合评分匹配、普通文本歌词优雅回退、手动搜索并点选歌词候选、时间偏移与语速微调、无歌词/纯音乐时唱片平滑居中；进度条悬停或拖动即可预览真实音频波形。
+- **轻量语音助手（零密钥、零强制大模型）**：短按空格播放/暂停；长按空格约 0.5 秒（移动端长按播放键）唤起蓝紫色液态声波并自动压低音乐音量，支持中英文自然语言播控/点歌/定时/上下文追问及文字降级输入，并内置安全护栏严禁语音删文件。
+- **专业八项播放能力与可撤销扫码共享**：无缝连续播放、零失真淡入淡出、ReplayGain / FFmpeg `ebur128` 无损线性音量均衡、A-B 区间循环、自定义分钟睡眠定时、完整队列断点续播、安全回收站删除与局域网/跨网二维码可撤销权限隔离。
 
 ---
 
@@ -87,19 +95,11 @@
 
 ---
 
-## 快速开始
+## 开发者工程与源码运行
 
-### 方式一：Windows 开箱即用（推荐普通用户）
+普通用户请直接下载安装版 `LiquidMusic-Setup.exe` 或绿色便携版 `LiquidMusic-Portable.zip`。如需从源码二次开发或跨平台运行（Windows / macOS / Linux），需要 **Python 3.10+** 与 **FFmpeg**。
 
-1. 前往 [GitHub Releases](../../releases) 下载最新的 `LiquidMusic-v3.0.1-win.zip` 并解压到任意英文或中文目录（建议路径简洁，如 `D:\LiquidMusic`）。
-2. 将你的音乐文件拖入 `我的音乐库/` 文件夹（或在软件中直接点击「全盘扫描」关联已有音乐文件夹）。
-3. 双击根目录下的 **`双击启动音乐.bat`** 即可自动准备环境并打开独立音乐窗口。
-
-> 首次启动如本机未安装 Python 3.10+ 或 FFmpeg，脚本会自动引导通过 Windows `winget` 安装并初始化独立 `.venv`，日常启动无需再次等待。
-
-### 方式二：源码运行（Windows / macOS / Linux）
-
-需要 **Python 3.10+**，推荐安装 **FFmpeg**（用于无损转码与元数据写回）。
+### 源码运行（Windows / macOS / Linux）
 
 ```bash
 git clone https://github.com/hwb1470733831-ui/LiquidMusic.git
@@ -146,41 +146,26 @@ bash "程序文件（勿动）/start.sh"
 
 ---
 
-## 技术架构与目录说明
+## 目录结构说明
+
+- **普通用户发行包结构**：安装版仅包含独立 `LiquidMusic.exe`、运行资源、`使用说明.html` 与卸载程序，用户歌曲保存在 `音乐\LiquidMusic\我的音乐库`（卸载默认保留）；便携版根目录仅展示 `LiquidMusic.exe`、`我的音乐库/` 与 `使用说明.html`。
+- **开发者源码仓库结构**：
 
 ```text
 LiquidMusic/
-├── 双击启动音乐.bat              # Windows 唯一双击启动入口
-├── 新手必看说明.txt              # 面向普通用户的 3 步快速说明
+├── 使用说明.html                # 面向普通用户的图文快速上手指南
+├── 双击启动音乐.bat              # 开发者源码版 Windows 一键启动入口
+├── 新手必看说明.txt              # 纯文本 3 步快速说明
 ├── 我的音乐库/                   # 默认内置曲库目录（自动忽略内部 _web_cache）
-├── config.example.json          # 示例主机配置
-├── docs/screenshots/            # 无隐私公开界面截图
+├── release/                     # 打包产物目录（LiquidMusic-Setup.exe / LiquidMusic-Portable.zip）
+├── docs/                        # 截图、发行说明与质量复查报告
 └── 程序文件（勿动）/
-    ├── app.py                   # 应用启动入口
-    ├── start.sh                 # macOS / Linux 启动脚本
-    ├── requirements.txt         # 核心 Python 依赖
-    ├── core/
-    │   ├── paths.py             # 跨平台路径与外部工具定位
-    │   ├── storage.py           # SQLite 曲库元数据索引与配置持久化
-    │   ├── devices.py           # U 盘热插拔检测与目录选择器
-    │   ├── share_auth.py        # 局域网 / 二维码 / 跨网权限隔离与撤销
-    │   ├── library_ops.py       # 安全删除预检、回收站与缓存清理
-    │   ├── media.py             # 封面读取、按需转码、LRCLIB 歌词匹配
-    │   ├── extractor.py         # 音频探测与格式转换辅助
-    │   └── server.py            # 曲库扫描与 HTTP API 服务
-    ├── web_ui/                  # 原生 HTML/CSS/JS + PWA（无重量级框架）
-    │   ├── index.html           # 应用骨架与弹窗结构
-    │   ├── tokens.css           # 设计变量与统一动效曲线
-    │   ├── app.css / modules.css# 冰晶浅色/黑曜深色双主题与组件样式
-    │   ├── app.js               # 唱片架、沉浸黑胶页、虚拟列表与播放器核心
-    │   ├── selection.js         # 全视图多选、批量栏与统一安全删除
-    │   ├── share.js             # 二维码分享、有效期与一键撤销
-    │   ├── motion.js            # 动效系统、View Transitions 与光盘物理加减速
-    │   ├── settings.js          # 8 分类设置中心与偏好导入导出
-    │   ├── i18n.js & locales/   # 简中 / 英文 / 日文 / 繁中运行时国际化
-    │   └── sleeves.webp         # 缺封面时的本地抽象封套兜底精灵图
-    └── tests/
-        └── test_v3_core.py      # 隔离临时曲库自动化安全与删除单测
+    ├── app.py                   # 应用启动入口（支持源码与 PyInstaller 独立运行）
+    ├── build_release.py         # Windows 安装版 & 便携版一键构建脚本
+    ├── installer/LiquidMusic.iss# Inno Setup 安装向导脚本
+    ├── core/                    # 后端核心（media / recognition / art_cover / server / share_auth 等）
+    ├── web_ui/                  # 原生前端（app.js / playback_pro.js / voice_assistant.js / visualizer.js 等）
+    └── tests/                   # 隔离临时曲库自动化测试套件
 ```
 
 ---

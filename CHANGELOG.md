@@ -2,6 +2,34 @@
 
 All notable changes to **LiquidMusic** are documented in this file.
 
+## [v3.1.0] — 2026-12-31
+
+### Spatial Visual Experience & 4-Stage Continuity
+- **Crystal Turntable Prelude (`web_ui/prelude.css`, `web_ui/prelude.js`)**: New minimalist crystal acrylic dust-cover turntable entry space featuring dual transparent hinges, 3D obsidian/pearl plinth, spinning vinyl platter with dynamic album center label (or official `liquid.webp` brand record on empty library), precision tonearm auto-tracking play/pause state, and audio-reactive liquid glass ribbons. Clicking the turntable triggers a smooth 3-step transition (tonearm lift -> turntable recede -> crystal gallery bloom) without interrupting playback.
+- **Locked 4+1+4 Mirrored CoverFlow Crystal Gallery**: Upgraded to symmetric 4+1+4 horizontal horizon CoverFlow with real-time 3D perspective color reflections (`.j-reflection`), ice-blue stage spotlight pool (`.vfs-glow`), floating wing arrows, and preserved multi-track artist grouping into the Album Tracklist showcase.
+- **Clean Lyric-First Liquid Immersion & Pearl Light Mode**: Removed distracting wave/particle overlays from the immersive lyrics view in favor of pure ambient breathing; upgraded the immersive sleeve to the matching 3D transparent `.crystal-case` ejecting a spinning iridescent vinyl disc; added a translucent Pearl light theme alongside Obsidian dark mode.
+- **Minimal UI & Theme Refinements**: Restored full sidebar hide/expand on logo click, streamlined topbars, 6-item context menu, and 4-category settings center, and upgraded default dark + Glacier Mist / Pearl light themes.
+
+### True Hi-Res Detection & Quality Picker Popover
+- **Accurate Native Hi-Res FLAC Recognition (`core/extractor.py`, `core/server.py`)**: Records original stream codec (`OrigCodec`) during extraction so genuine 24-bit/48kHz native Hi-Res FLAC streams (such as Bilibili native Hi-Res direct-copy tracks) are truthfully verified and collected into the **Hi-Res Lossless** section, while lossy AAC/Opus repacks continue to be transparently labeled as streaming repacks.
+- **English Quality Badge & Popover Selector**: Replaced blind one-click cycling on the dock quality pill with refined English badges (`Hi-Res` / `Lossless` / `HQ 320k` / `192k`) that open an upward liquid-glass popover showing verified source specs (codec, bit depth, sample rate, bitrate) before switching.
+
+## [v3.0.2] — 2026-12-30
+
+### Lyrics, Waveform & Audio Intelligence
+- **Ranked Multi-Version Lyrics & Candidate Picker**: Replaced hard variant exclusion with multi-factor scored LRCLIB matching (`search_lrclib_candidates` / `fetch_lrclib_lyrics`), graceful plain-text fallback for variants without reliable sync, gentle timeline speed scaling (`rate`), network-error cache protection, manual search-and-pick candidate modal (`POST /api/lyrics/search` & `/apply`), fixed lyric offset direction (`cur = (currentTime - offset) / rate`), collapsed calibration tools drawer, and smooth centered vinyl layout for instrumental/lyric-less tracks.
+- **Real Audio Waveform Hover Preview**: Added on-demand cached FFmpeg waveform extraction (`GET /api/waveform/<tid>`) powering a real-audio mini waveform canvas when hovering or scrubbing playback sliders.
+- **Personalized Art Cover & Recognition Refinements**: Expanded procedural liquid glass covers to 16 palettes × 4 compositions with word-safe wrapping; deduplicated bilingual artist name stacking and ranked Smart Search results to demote noisy multi-hour compilations.
+
+### Playback, Voice Assistant, Real-Time Visualizer & Tactile Motion
+- **8 Pro Playback Refinements**: Upgraded loudness normalization to true lossless ReplayGain / FFmpeg `ebur128` LUFS linear gain (`GET /api/loudness/<tid>`, off by default, zero dynamic compression); fixed zero-volume crossfade lift & mid-playback disable volume restore; strengthened gapless preloading across sequential/loop/shuffle queues; removed 300-track session truncation and persisted repeat/shuffle modes; added custom-minute sleep timer and player `···` menu priority grouping.
+- **Lightweight Zero-Key Voice Assistant (`voice_assistant.js`)**: Short-press `Space` for play/pause, long-press `Space` (~500ms) or mobile play button to summon blue-purple liquid waves with automatic audio ducking, bilingual CN/EN intent parsing, context follow-ups, text input fallback, and strict destructive-action safety guards.
+- **Real-Time Audio Visualizer (`visualizer.js`)**: Shared Web Audio `AnalyserNode` driving liquid aurora, vinyl bass pulse, circular vinyl rim spectrum, restrained shimmer particles, and flowing progress shimmer with 4 modes (`quiet` / `soft` / `adaptive` / `immersive`), pause decay, background suspension, and automatic low-FPS downgrade.
+- **Crystal Shelf Material & Signature Animations**: Dual-axis acrylic specular reflections, dynamic lift shadows, critically-damped physical scrolling, 3D showcase unfold, and batch-coalesced shelf-arrival flight animation for newly added tracks.
+
+### Packaging & Documentation
+- Added Windows standalone distribution build pipeline (`build_release.py` + Inno Setup `LiquidMusic.iss`) producing `release/LiquidMusic-Setup.exe` and `release/LiquidMusic-Portable.zip` with bundled Python & FFmpeg, zero console window, and safe uninstall preserving user music; added illustrated `使用说明.html`.
+
 ## [v3.0.1] — 2026-12-29
 
 ### Performance & UX Improvements

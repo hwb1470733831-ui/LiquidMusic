@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LiquidMusic 使用说明</title>
+  <style>
+    :root {
+      --bg: #f6f8fc;
+      --card: rgba(255, 255, 255, 0.88);
+      --text: #151c28;
+      --text-2: #526074;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.1);
+      --border: rgba(15, 23, 42, 0.08);
+      --radius: 18px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0f18;
+        --card: rgba(20, 27, 42, 0.88);
+        --text: #eef3fb;
+        --text-2: #9db0cc;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.14);
+        --border: rgba(255, 255, 255, 0.1);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(circle at 18% 0%, rgba(37, 99, 235, 0.12), transparent 46%), var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 40px 20px 64px; }
+    .hero {
+      display: flex; align-items: center; gap: 20px; padding: 28px;
+      border-radius: 24px; background: var(--card); border: 1px solid var(--border);
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.06);
+    }
+    .logo {
+      width: 68px; height: 68px; border-radius: 18px; flex-shrink: 0;
+      background: linear-gradient(135deg, #2563eb, #60a5fa);
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; font-size: 32px; font-weight: 800; box-shadow: 0 12px 26px rgba(37, 99, 235, 0.35);
+    }
+    .hero h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+    .hero p { margin: 6px 0 0; color: var(--text-2); font-size: 14.5px; }
+    .badge {
+      display: inline-block; margin-top: 10px; padding: 3px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent);
+    }
+    h2 { margin: 32px 0 14px; font-size: 19px; letter-spacing: -0.01em; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+    .card {
+      padding: 20px; border-radius: var(--radius); background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .step-num {
+      display: inline-flex; width: 26px; height: 26px; border-radius: 50%;
+      align-items: center; justify-content: center; font-size: 13px; font-weight: 700;
+      background: var(--accent); color: #fff; margin-bottom: 10px;
+    }
+    .card h3 { margin: 0 0 6px; font-size: 15.5px; }
+    .card p { margin: 0; color: var(--text-2); font-size: 13.5px; }
+    table {
+      width: 100%; border-collapse: collapse; background: var(--card);
+      border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border);
+      font-size: 13.5px;
+    }
+    th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { font-weight: 600; color: var(--text-2); background: var(--accent-soft); }
+    tr:last-child td { border-bottom: 0; }
+    kbd {
+      display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 12px;
+      font-family: ui-monospace, Consolas, monospace;
+      background: var(--accent-soft); color: var(--accent); border: 1px solid var(--border);
+    }
+    .tip {
+      margin-top: 16px; padding: 16px 18px; border-radius: 14px;
+      background: var(--accent-soft); border: 1px solid rgba(37, 99, 235, 0.22);
+      font-size: 13.5px;
+    }
+    .footer { margin-top: 40px; text-align: center; font-size: 12.5px; color: var(--text-2); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="hero">
+      <div class="logo">L</div>
+      <div>
+        <h1>LiquidMusic 使用说明</h1>
+        <p>本地优先的透明实体 CD 唱片架与无损音乐播放器 · 电脑、平板、手机无缝互联</p>
+        <span class="badge">v3.0.2 正式发行版 · 零命令行 · 零订阅</span>
+      </div>
+    </section>
+
+    <h2>三步快速开始</h2>
+    <div class="grid">
+      <div class="card">
+        <div class="step-num">1</div>
+        <h3>双击启动</h3>
+        <p>安装版请直接点击桌面快捷方式 <strong>LiquidMusic</strong>；便携版请双击文件夹内的 <strong>LiquidMusic.exe</strong>，无需任何命令行配置。</p>
+      </div>
+      <div class="card">
+        <div class="step-num">2</div>
+        <h3>放入或扫描音乐</h3>
+        <p>把 FLAC / WAV / MP3 / M4A 歌曲直接拖入窗口，或点击左侧栏 <strong>「全盘扫描」</strong> 自动找全电脑和 U 盘里的本地音乐。</p>
+      </div>
+      <div class="card">
+        <div class="step-num">3</div>
+        <h3>沉浸听歌与扫码共享</h3>
+        <p>左右翻阅透明亚克力唱片架，轻点展开曲目，点击底部封面进入旋转黑胶与实时律动歌词页；点 <strong>「一键分享」</strong> 手机一扫即听。</p>
+      </div>
+    </div>
+
+    <h2>常用手势、快捷键与语音控制</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:32%;">操作方式</th>
+          <th>效果说明</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><kbd>Space</kbd> 短按空格</td>
+          <td>播放 / 暂停当前歌曲</td>
+        </tr>
+        <tr>
+          <td><kbd>Space</kbd> 长按约 0.5 秒（手机长按播放键）</td>
+          <td>唤起<strong>轻量语音助手</strong>（自动压低音乐音量）：可说“下一首”“播放周杰伦”“音量调到 50%”“30 分钟后停止”“打开歌词”等；松开识别执行，<kbd>ESC</kbd> 取消</td>
+        </tr>
+        <tr>
+          <td><kbd>←</kbd> / <kbd>→</kbd> 或鼠标滚轮</td>
+          <td>唱片架左右翻阅；播放页快退 / 快进 5 秒</td>
+        </tr>
+        <tr>
+          <td>在唱片架正中唱片上长按</td>
+          <td>3D 举起透明唱片盒即时试听该艺人代表作</td>
+        </tr>
+        <tr>
+          <td>悬停 / 拖动播放进度条</td>
+          <td>实时展示当前歌曲的<strong>真实音频波形预览</strong>与精准时刻</td>
+        </tr>
+        <tr>
+          <td>播放页右上角「···」菜单</td>
+          <td>快捷打开睡眠定时（支持自定义分钟）、A-B 区间循环、桌面迷你播放器与播放设置</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>亮点功能速览</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>智能多版本歌词与手动选词</h3>
+        <p>支持同步歌词与普通文本歌词优雅回退；歌词页点击「选词」可自由搜索并切换候选歌词，点击「工具」可校准时间偏移与语速微调。</p>
+      </div>
+      <div class="card">
+        <h3>真实音频实时律动视觉</h3>
+        <p>可在「设置中心 → 外观」切换 <strong>静谧 / 柔和 / 自适应 / 沉浸</strong> 四档实时律动，驱动黑胶边缘声纹、液态极光与流光进度条。</p>
+      </div>
+      <div class="card">
+        <h3>无损音量均衡与无缝连播</h3>
+        <p>在「设置中心 → 播放」中可按需开启基于 ReplayGain / LUFS 的无损响度均衡（默认关闭，不压缩动态）、无缝连续播放与淡入淡出。</p>
+      </div>
+    </div>
+
+    <div class="tip">
+      <strong>隐私与文件安全提示：</strong>
+      ① 你的所有音乐文件始终保存在你自己的电脑中，软件卸载时默认完整保留你的音乐库；
+      ② 语音助手内置安全保护，严禁通过语音删除任何本地文件；
+      ③ 使用二维码分享给陌生人时，请在「一键分享」中勾选 <strong>「仅听歌（只读保护模式）」</strong>，并可随时换新口令或撤销分享。
+    </div>
+
+    <div class="footer">LiquidMusic · MIT 开源协议 · 本地无损音乐空间</div>
+  </div>
+</body>
+</html>
