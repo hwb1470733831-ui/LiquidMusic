@@ -199,6 +199,116 @@ def _run(cmd, timeout=None, quiet_stderr=True):
 
 
 _BROKEN_BROWSERS = set()
+_ALLOWED_COOKIE_BROWSERS = ("edge", "chrome", "firefox", "safari", "brave")
+_CHINA_DIRECT_DOMAINS = (
+    "bilibili.com",
+    "b23.tv",
+    "bilivideo.com",
+    "bilivideo.cn",
+    "hdslb.com",
+    "douyin.com",
+    "iesdouyin.com",
+    "douyinvod.com",
+    "douyinpic.com",
+    "snssdk.com",
+    "bytedance.com",
+    "music.163.com",
+    "163cn.tv",
+    "y.qq.com",
+    "kugou.com",
+    "kuwo.cn",
+)
+
+
+def is_china_direct_url(url: str) -> bool:
+    """国内主流音视频与 CDN 域名默认直连，避免被本机海外代理触发风控/区域限制。"""
+    u = (url or "").lower()
+    return any(dom in u for dom in _CHINA_DIRECT_DOMAINS)
+
+
+def get_active_cookie_browsers() -> list[str]:
+    """返回当前生效的浏览器 Cookie 来源：开源代码默认 []，仅合并用户在本地 config.json 主动勾选的浏览器。"""
+    out: list[str] = []
+    for b in BROWSERS_FOR_COOKIES:
+        bl = str(b).strip().lower()
+        if bl in _ALLOWED_COOKIE_BROWSERS and bl not in out:
+            out.append(bl)
+    try:
+        from core import storage as _storage
+        cfg = _storage.load_config()
+        user_browsers = cfg.get("cookie_browsers") or []
+        if isinstance(user_browsers, list):
+            for b in user_browsers:
+                bl = str(b).strip().lower()
+                if bl in _ALLOWED_COOKIE_BROWSERS and bl not in out:
+                    out.append(bl)
+    except Exception:
+        pass
+    return out
+
+
+def reset_broken_browsers() -> None:
+    _BROKEN_BROWSERS.clear()
+
+
+def cookie_status_summary() -> dict:
+    """返回当前本机 Cookie 状态摘要（仅返回安全统计，绝不回传敏感 Cookie 明文）。"""
+    active_browsers = get_active_cookie_browsers()
+    has_file = _cookies_file_ready()
+    domains: set[str] = set()
+    if has_file:
+        try:
+            for line in COOKIES_FILE.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                parts = line.split("\t")
+                if len(parts) >= 7:
+                    d = parts[0].lstrip(".").lower()
+                    if "bilibili" in d:
+                        domains.add("bilibili")
+                    elif "douyin" in d:
+                        domains.add("douyin")
+                    elif "youtube" in d:
+                        domains.add("youtube")
+        except Exception:
+            pass
+    return {
+        "has_cookies_file": has_file,
+        "cookies_file_domains": sorted(domains),
+        "cookie_browsers": active_browsers,
+        "broken_browsers": sorted(_BROKEN_BROWSERS),
+        "has_any_cookie": bool(has_file or active_browsers),
+    }
+
+
+def save_cookies_text(raw_text: str) -> dict:
+    """保存用户主动粘贴的 Netscape cookies.txt 至本机隐藏缓存目录。"""
+    text = (raw_text or "").strip()
+    if not text:
+        return clear_cookies_file()
+    valid_lines = [
+        ln for ln in text.splitlines()
+        if ln.strip() and not ln.strip().startswith("#") and len(ln.split("\t")) >= 7
+    ]
+    if not valid_lines:
+        return {"ok": False, "error": "格式无效：请粘贴标准 Netscape 格式的 cookies.txt 内容（每行 7 列制表符分隔）"}
+    COOKIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    header = "# Netscape HTTP Cookie File\n"
+    body = text if text.startswith("#") else (header + text)
+    COOKIES_FILE.write_text(body.rstrip() + "\n", encoding="utf-8")
+    reset_broken_browsers()
+    return {"ok": True, **cookie_status_summary()}
+
+
+def clear_cookies_file() -> dict:
+    try:
+        if COOKIES_FILE.exists():
+            COOKIES_FILE.unlink()
+    except Exception:
+        pass
+    reset_broken_browsers()
+    return {"ok": True, **cookie_status_summary()}
 
 
 def cookie_variants():
@@ -206,7 +316,7 @@ def cookie_variants():
     variants = []
     if _cookies_file_ready():
         variants.append(("cookies.txt", ["--cookies", str(COOKIES_FILE)]))
-    for b in BROWSERS_FOR_COOKIES:
+    for b in get_active_cookie_browsers():
         if b not in _BROKEN_BROWSERS:
             variants.append((b, ["--cookies-from-browser", b]))
     variants.append(("none", []))
@@ -215,10 +325,10 @@ def cookie_variants():
 
 def _note_cookie_failure(tag: str, stderr: str) -> None:
     s = (stderr or "").lower()
-    if tag in BROWSERS_FOR_COOKIES and ("dpapi" in s or "could not find" in s or "failed to decrypt" in s):
+    if tag in get_active_cookie_browsers() and ("dpapi" in s or "could not find" in s or "failed to decrypt" in s or "permission" in s):
         if tag not in _BROKEN_BROWSERS:
             _BROKEN_BROWSERS.add(tag)
-            log(f"[Cookie] {tag} 直读不可用（浏览器 App-Bound 加密），本次运行起跳过；请改用 cookies.txt")
+            log(f"[Cookie] {tag} 直读不可用（浏览器加密保护或未安装），本次运行起跳过；建议导入 cookies.txt")
 
 
 def bilibili_cookie_string() -> str:
@@ -348,6 +458,83 @@ def _net_args() -> list:
     return ["--proxy", p] if p else []
 
 
+def _net_args_for(url: str) -> list:
+    """按目标网站智能决定代理：B站/抖音等国内站默认直连，YouTube/SoundCloud/TikTok 自动走代理。"""
+    if is_china_direct_url(url):
+        return []
+    return _net_args()
+
+
+def expand_short_url(url: str, timeout: float = 8.0) -> str:
+    """将 b23.tv / v.douyin.com / 163cn.tv 等短链 302 还原为真实长链接，失败时原样返回。"""
+    u = (url or "").strip().rstrip("，。,.、）)】]\"'")
+    if not u.startswith(("http://", "https://")):
+        return u
+    low = u.lower()
+    short_hosts = ("b23.tv/", "v.douyin.com/", "163cn.tv/", "c6.y.qq.com/", "youtu.be/")
+    if not any(h in low for h in short_hosts):
+        return u
+    try:
+        req = urllib.request.Request(
+            u,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                ),
+                "Accept-Language": "zh-CN,zh;q=0.9",
+            },
+        )
+        use_proxy = not is_china_direct_url(u)
+        handlers = []
+        if use_proxy and effective_proxy():
+            p = effective_proxy()
+            handlers.append(urllib.request.ProxyHandler({"http": p, "https": p}))
+        else:
+            handlers.append(urllib.request.ProxyHandler({}))
+        opener = urllib.request.build_opener(*handlers)
+        with opener.open(req, timeout=timeout) as resp:
+            final_url = (resp.geturl() or "").strip()
+            if final_url.startswith(("http://", "https://")):
+                # 清理 B站 / 抖音追踪参数，保留干净主体链接（含 ?p= 分P参数）
+                if "bilibili.com/video/" in final_url.lower():
+                    parsed = urllib.parse.urlsplit(final_url)
+                    qs = urllib.parse.parse_qs(parsed.query)
+                    p_arg = f"?p={qs['p'][0]}" if qs.get("p") else ""
+                    return f"{parsed.scheme}://{parsed.netloc}{parsed.path}{p_arg}"
+                return final_url
+    except Exception:
+        pass
+    return u
+
+
+def extract_share_copy_hint(raw_text: str) -> str:
+    """从抖音/B站等 App 复制的分享文案中提取干净歌名/视频标题，便于直抓受限时一键全网搜同名无损音源。"""
+    s = (raw_text or "").strip()
+    if not s:
+        return ""
+    # 去掉全部 URL
+    s = re.sub(r"https?://[^\s\u4e00-\u9fff]+", " ", s)
+    # 优先提取 B 站分享文案中的【标题】或书名号《歌名》
+    m_book = re.search(r"《([^》]{1,60})》", s)
+    if m_book:
+        cand = m_book.group(1).strip()
+        if cand and "抖音" not in cand and "哔哩" not in cand:
+            return cand
+    # 去掉抖音口令固定噪声
+    s = re.sub(r"^\s*\d+(?:\.\d+)?\s*", "", s)
+    s = re.sub(r"(?:复制打开抖音|长按复制此条消息|打开抖音搜索|直接观看视频|看看【[^】]*作品】|点击链接直接打开|复制此链接|打开B站|打开哔哩哔哩)[，,。.！!：:\s]*", " ", s)
+    s = re.sub(r"\b\d{2}/\d{2}\b", " ", s)
+    s = re.sub(r"[A-Za-z0-9@._/\-]{4,}:/\s*", " ", s)
+    s = re.sub(r"#\S+", " ", s)
+    s = re.sub(r"【([^】]{2,80})】", r" \1 ", s)
+    s = re.sub(r"\s+", " ", s).strip(" -—|·，,。.!！?？~～@")
+    # 过滤掉纯乱码口令残片
+    if len(s) < 2 or re.fullmatch(r"[A-Za-z0-9@._/\-\s]+", s) and len(s) <= 12:
+        return ""
+    return s[:60]
+
+
 def _ssl_failure(stderr: str) -> bool:
     s = (stderr or "").lower()
     return "certificate_verify_failed" in s or ("ssl" in s and "certificate" in s)
@@ -430,13 +617,15 @@ def translate_to_chinese(text: str) -> str:
 
 def get_video_title(url: str) -> str:
     """快速获取视频标题（兜底方案）"""
+    url = expand_short_url(url)
     ytc = yt_cmd()
     if not ytc:
         return f"未命名音频_{int(time.time())}"
 
     ssl_hit = False
+    net = _net_args_for(url)
     for tag, cv in cookie_variants():
-        cmd = ytc + ["--no-playlist", "--no-warnings", "--get-title"] + _net_args() + cv + [url]
+        cmd = ytc + ["--no-playlist", "--no-warnings", "--get-title"] + net + cv + [url]
         try:
             res = _run(cmd, timeout=TITLE_TIMEOUT)
         except subprocess.TimeoutExpired:
@@ -451,7 +640,7 @@ def get_video_title(url: str) -> str:
     if ssl_hit and ALLOW_INSECURE_TLS:
         try:
             res = _run(
-                ytc + ["--no-playlist", "--no-warnings", "--get-title", "--no-check-certificate"] + _net_args() + [url],
+                ytc + ["--no-playlist", "--no-warnings", "--get-title", "--no-check-certificate"] + net + [url],
                 timeout=TITLE_TIMEOUT,
             )
             out = (res.stdout or "").strip()
@@ -462,17 +651,53 @@ def get_video_title(url: str) -> str:
     return f"未命名音频_{int(time.time())}"
 
 
+def _fetch_bilibili_view_meta(url: str) -> dict | None:
+    """B站公开 view 接口毫秒级获取标题、UP主与封面，避免等待慢速 yt-dlp 或受代理风控影响。"""
+    m_bv = re.search(r"(BV[0-9A-Za-z]{10})", url)
+    if not m_bv:
+        return None
+    bvid = m_bv.group(1)
+    try:
+        api = f"https://api.bilibili.com/x/web-interface/view?bvid={bvid}"
+        headers = {"Referer": "https://www.bilibili.com/"}
+        bc = bilibili_cookie_string()
+        if bc:
+            headers["Cookie"] = bc
+        raw = _http_get_bytes(api, timeout=8.0, use_proxy=False, headers=headers)
+        payload = json.loads(raw.decode("utf-8", "ignore"))
+        data = payload.get("data") or {}
+        if payload.get("code") == 0 and data.get("title"):
+            return {
+                "title": str(data.get("title") or "").strip(),
+                "uploader": str((data.get("owner") or {}).get("name") or "").strip(),
+                "thumbnail": str(data.get("pic") or "").strip(),
+                "duration": int(data.get("duration") or 0),
+                "pages": data.get("pages") or [],
+                "bvid": bvid,
+            }
+    except Exception:
+        pass
+    return None
+
+
 def get_video_meta(url: str) -> dict:
     """一次性抓取视频标题、作者/UP主与高清封面链接，并对纯外文标题自动翻译为中文"""
-    ytc = yt_cmd()
+    url = expand_short_url(url)
     info = {}
-    if ytc:
+    if detect_platform(url) == "01_Bilibili":
+        bili_fast = _fetch_bilibili_view_meta(url)
+        if bili_fast:
+            info = bili_fast
+
+    ytc = yt_cmd()
+    net = _net_args_for(url)
+    if not info and ytc:
         ssl_hit = False
         for tag, cv in cookie_variants():
             cmd = (
                 ytc
                 + ["--no-playlist", "--no-warnings", "--skip-download", "--dump-single-json"]
-                + _net_args()
+                + net
                 + cv
                 + [url]
             )
@@ -502,7 +727,7 @@ def get_video_meta(url: str) -> dict:
                         "--dump-single-json",
                         "--no-check-certificate",
                     ]
-                    + _net_args()
+                    + net
                     + [url],
                     timeout=TITLE_TIMEOUT,
                 )
@@ -834,20 +1059,22 @@ def extract_lossless_audio(
                     return final_flac, cover
             log("[提取] BBDown 未取得音频，转用 yt-dlp 兜底...")
 
-        # 2. 抖音 / TikTok / B站兜底：yt-dlp 8 线程直抽最高音频流
+        # 2. 抖音 / TikTok / B站兜底：yt-dlp 8 线程直抽最高音频流（国内站默认直连）
         log("[提取] 使用 yt-dlp 多线程直抽最高音质流...")
         ytc = yt_cmd()
         if not ytc:
             raise RuntimeError("未找到 yt-dlp，请先安装。")
 
         out_tpl = str(temp_dir / "raw_audio.%(ext)s")
+        net = _net_args_for(url)
         stem = (
             ytc
             + ["-f", "bestaudio/best", "-N", "8", "--no-playlist", "--no-warnings", "-o", out_tpl]
-            + _net_args()
+            + net
         )
         ok = False
         ssl_hit = False
+        last_stderr = ""
         for tag, cv in cookie_variants():
             cmd = stem + cv + [url]
             try:
@@ -858,6 +1085,7 @@ def extract_lossless_audio(
             if _pick_audio(temp_dir):
                 ok = True
                 break
+            last_stderr = res.stderr or last_stderr
             _note_cookie_failure(tag, res.stderr)
             if _ssl_failure(res.stderr):
                 ssl_hit = True
@@ -876,7 +1104,10 @@ def extract_lossless_audio(
 
         src = _pick_audio(temp_dir)
         if not ok or not src:
-            raise RuntimeError("音频提取失败：请检查链接是否有效、是否为私密/会员视频，或浏览器 Cookie 状态。")
+            low_err = last_stderr.lower()
+            if platform == "02_Douyin" or "fresh cookies" in low_err or "cookies are needed" in low_err:
+                raise RuntimeError("抖音需要 Cookie 才能直抓原链：请在下方开启「本机浏览器 Cookie / 导入 cookies.txt」后重试，或一键搜同名无损音源。")
+            raise RuntimeError("音频提取失败：请检查链接是否有效、是否为私密/会员视频，或网络与 Cookie 状态。")
 
         orig_codec, direct_copy = _to_flac(src, final_flac, title=safe_name, artist=artist, album=album_name, cover=cover)
         if not final_flac.exists():
@@ -1664,7 +1895,8 @@ def search_public_sources(query: str, source: str = "bilibili", limit: int = 8) 
 
 
 def expand_playlist_urls(url: str) -> list[dict]:
-    """当勾选「提取全部分 P / 合集」时，将 B 站多 P 视频或专辑链接展开为单曲任务列表"""
+    """当勾选「提取全部分 P / 合集」时，将 B 站多 P 视频（含 b23.tv 短链）或专辑链接展开为单曲任务列表"""
+    url = expand_short_url(url)
     platform = detect_platform(url)
     # 1) B 站多 P 视频：用公开 view 接口极速展开全部 pages
     if platform == "01_Bilibili":
@@ -1753,10 +1985,10 @@ def process_url(
             log("[警告] 未检测到有效链接，请重新粘贴。")
             return [] if return_details else False
 
-        # 构建任务队列（支持多链接批量 + 多 P 合集展开）
+        # 构建任务队列（支持 b23.tv / v.douyin.com 短链展开 + 多链接批量 + 多 P 合集展开）
         queue_items = []
         for u in urls:
-            u = u.rstrip("，。,.、）)】]\"'")
+            u = expand_short_url(u.rstrip("，。,.、）)】]\"'"))
             if all_pages:
                 expanded = expand_playlist_urls(u)
                 if len(expanded) > 1:

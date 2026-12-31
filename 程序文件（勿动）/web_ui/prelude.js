@@ -26,7 +26,8 @@
     cw: 1280,
     ch: 720,
     dpr: 1,
-    smoothEnergy: 0.26,
+    smoothEnergy: 0.32,
+    wavePhase: 0,
     iridAngle: 128,
     mouseNX: 0,
     mouseNY: 0,
@@ -262,21 +263,11 @@
   }
 
   function sampleEnergy(nowSec) {
+    // 恒定柔和呼吸曲线（不再随音频节奏剧烈起伏，保持从容优雅的匀速摆动）
     const playing = isAudioPlaying();
-    if (!playing) return 0.14 + Math.sin(nowSec * 0.65) * 0.03;
-
-    const analyser = LM.audioBus && LM.audioBus.getAnalyser ? LM.audioBus.getAnalyser() : null;
-    if (analyser) {
-      const len = analyser.frequencyBinCount;
-      if (!pl.freqData || pl.freqData.length !== len) pl.freqData = new Uint8Array(len);
-      analyser.getByteFrequencyData(pl.freqData);
-      let sum = 0;
-      const n = Math.min(len, 16);
-      for (let i = 1; i < n; i++) sum += pl.freqData[i];
-      const live = Math.min(1, sum / (Math.max(1, n - 1) * 165));
-      if (live > 0.01) return Math.min(0.92, 0.28 + live * 0.64);
-    }
-    return 0.44 + Math.sin(nowSec * 1.35) * 0.10 + Math.sin(nowSec * 2.5) * 0.05;
+    return playing
+      ? 0.36 + Math.sin(nowSec * 0.55) * 0.035
+      : 0.22 + Math.sin(nowSec * 0.42) * 0.025;
   }
 
   function drawFrame(ts) {
@@ -287,10 +278,13 @@
     const dt = Math.min(0.05, Math.max(0.004, (ts - pl.lastTs) / 1000));
     pl.lastTs = ts;
     const nowSec = ts * 0.001;
+    const playing = isAudioPlaying();
 
     const targetE = sampleEnergy(nowSec);
-    pl.smoothEnergy += (targetE - pl.smoothEnergy) * Math.min(1, dt * 3.6);
-    pl.iridAngle = (pl.iridAngle + dt * (10 + pl.smoothEnergy * 24)) % 360;
+    pl.smoothEnergy += (targetE - pl.smoothEnergy) * Math.min(1, dt * 1.8);
+    // 恒定匀速累积相位，杜绝速度跳变导致波浪抽搐乱荡
+    pl.wavePhase += dt * (playing ? 0.42 : 0.24);
+    pl.iridAngle = (pl.iridAngle + dt * 12) % 360;
     pl.el.style.setProperty('--pl-energy', pl.smoothEnergy.toFixed(3));
     pl.el.style.setProperty('--pl-irid-angle', `${pl.iridAngle.toFixed(1)}deg`);
 
@@ -298,7 +292,7 @@
     if (tt && LM.motion?.effectiveMotionLevel() !== 'off') {
       const rx = (-pl.mouseNY * 2.0).toFixed(2);
       const ry = (pl.mouseNX * 2.6).toFixed(2);
-      const fy = (Math.sin(nowSec * 1.05) * (isAudioPlaying() ? 2.2 : 0.7)).toFixed(2);
+      const fy = (Math.sin(nowSec * 0.85) * (playing ? 1.8 : 0.8)).toFixed(2);
       tt.style.transform = `perspective(1200px) translate3d(0,${fy}px,0) rotateX(${rx}deg) rotateY(${ry}deg)`;
     }
 
@@ -310,8 +304,8 @@
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     const energy = pl.smoothEnergy;
     const baseY = ch * 0.43;
-    const speed = 0.24 + energy * 0.62;
-    const amp = 26 + energy * 72;
+    const phaseNow = pl.wavePhase;
+    const amp = playing ? 34 : 24;
 
     const ribbons = isDark
       ? [
@@ -326,7 +320,7 @@
         ];
 
     ctx.save();
-    ctx.globalAlpha = Math.min(1, 0.48 + energy * 0.56);
+    ctx.globalAlpha = playing ? 0.72 : 0.56;
     if (isDark) ctx.globalCompositeOperation = 'screen';
 
     const steps = 36;
@@ -339,10 +333,10 @@
         const nx = i / steps;
         const env = Math.sin(nx * Math.PI);
         const wave =
-          Math.sin(nx * 4.2 + nowSec * speed + r.phase) * amp * 0.66 +
-          Math.cos(nx * 6.8 - nowSec * speed * 0.65 + r.phase * 1.35) * amp * 0.34;
+          Math.sin(nx * 4.0 + phaseNow + r.phase) * amp * 0.68 +
+          Math.cos(nx * 6.2 - phaseNow * 0.62 + r.phase * 1.35) * amp * 0.32;
         const cy = baseY + r.yOff + wave * (0.32 + 0.68 * env);
-        const ht = r.thick * (0.28 + 0.72 * env) * (0.82 + energy * 0.38);
+        const ht = r.thick * (0.28 + 0.72 * env) * 0.94;
         topPts.push({ x, y: cy - ht * 0.52 });
         botPts.push({ x, y: cy + ht * 0.52 });
       }
@@ -379,18 +373,18 @@
     }
     ctx.restore();
 
-    // 播放态柔和声波涟漪
-    if (isAudioPlaying() && nowSec - pl.lastRippleTs > 1.85) {
+    // 恒定匀速的柔和呼吸涟漪环
+    if (playing && nowSec - pl.lastRippleTs > 2.4) {
       pl.lastRippleTs = nowSec;
       pl.ripples.push({
         x: cw * 0.5,
         y: ch * 0.44,
         r: Math.min(cw, ch) * 0.14,
         maxR: Math.min(cw, ch) * 0.45,
-        speed: 48 + energy * 56,
-        alpha: 0.20 + energy * 0.26,
+        speed: 52,
+        alpha: 0.26,
       });
-      if (pl.ripples.length > 5) pl.ripples.shift();
+      if (pl.ripples.length > 4) pl.ripples.shift();
     }
     ctx.save();
     for (let i = pl.ripples.length - 1; i >= 0; i--) {

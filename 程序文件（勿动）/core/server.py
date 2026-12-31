@@ -495,7 +495,7 @@ def _annotate_candidates_with_library(candidates: list[dict]) -> list[dict]:
     return candidates
 
 
-def _smart_resolve_query(raw_text: str, source: str = "bilibili") -> dict:
+def _smart_resolve_query(raw_text: str, source: str = "bilibili", preview_first: bool = False) -> dict:
     text = (raw_text or "").strip()
     if not text:
         return {"ok": False, "error": "请输入歌名、歌词、链接或上传截图"}
@@ -503,35 +503,42 @@ def _smart_resolve_query(raw_text: str, source: str = "bilibili") -> dict:
     first_url = urls[0].rstrip("，。,.、）)】]\"'") if urls else ""
     is_music_share = any(dom in first_url.lower() for dom, _ in core._MUSIC_SHARE_DOMAINS) if first_url else False
     if first_url and not is_music_share:
-        page_count = len(core.expand_playlist_urls(first_url)) if (len(urls) == 1 and core.detect_platform(first_url) == "01_Bilibili") else 1
-        # 多链接或多 P 合集仍保留原有批量获取能力
-        if len(urls) > 1 or page_count > 1:
-            return {"ok": True, "mode": "direct_url", "url_count": len(urls), "page_count": page_count, "text": text}
-        # 单条支持预览的来源：先解析媒体信息与试听入口，由用户主动决定是否获取
-        prev = _preview.preview_direct_url(first_url)
-        if prev.get("ok") and prev.get("candidate"):
-            cands = _annotate_candidates_with_library([prev["candidate"]])
-            return {
-                "ok": True,
-                "mode": "url_preview",
-                "url_count": 1,
-                "page_count": 1,
-                "text": text,
-                "meta": {},
-                "candidates": cands,
-            }
-        # 无法预览时回退给出原因或直链信息，仍不强制静默下载
+        resolved_url = core.expand_short_url(first_url) if len(urls) == 1 else first_url
+        platform = core.detect_platform(resolved_url)
+        share_hint = core.extract_share_copy_hint(text)
+        page_count = len(core.expand_playlist_urls(resolved_url)) if (len(urls) == 1 and platform == "01_Bilibili") else 1
+        cookie_st = core.cookie_status_summary()
+
+        # 仅当调用方显式要求先预览且为单条单 P 链接时才走同步预览；
+        # 默认恢复「甩链接直接后台开抓入库」的高效直爽体验，多 P 仍提供选择。
+        if preview_first and len(urls) == 1 and page_count == 1:
+            prev = _preview.preview_direct_url(resolved_url)
+            if prev.get("ok") and prev.get("candidate"):
+                cands = _annotate_candidates_with_library([prev["candidate"]])
+                return {
+                    "ok": True,
+                    "mode": "url_preview",
+                    "url_count": 1,
+                    "page_count": 1,
+                    "text": text,
+                    "resolved_url": resolved_url,
+                    "platform": platform,
+                    "share_hint": share_hint,
+                    "meta": {},
+                    "candidates": cands,
+                }
+
         return {
             "ok": True,
-            "mode": "url_preview",
-            "url_count": 1,
-            "page_count": 1,
+            "mode": "direct_url",
+            "url_count": len(urls),
+            "page_count": page_count,
             "text": text,
-            "preview_error": prev.get("error") or "暂无法预览该链接，可直接尝试获取",
-            "meta": {},
-            "candidates": _annotate_candidates_with_library(
-                [{"url": first_url, "title": first_url, "uploader": "", "duration": 0, "thumbnail": "", "platform": "链接"}]
-            ),
+            "resolved_url": resolved_url,
+            "platform": platform,
+            "platform_label": core.PLATFORM_DIRS.get(platform, "视频链接").split("_", 1)[-1],
+            "share_hint": share_hint,
+            "has_cookie": bool(cookie_st.get("has_any_cookie")),
         }
     meta = core.parse_music_share_text(text)
     query = (meta.get("query") or text).strip()
@@ -1918,6 +1925,7 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                     "acoustid_configured": bool(cfg.get("acoustid_api_key") or os.environ.get("LIQUIDMUSIC_ACOUSTID_KEY")),
                     "has_custom_default_cover": (CACHE_DIR / "custom_default_cover.webp").exists(),
                     "has_organize_undo": _organizer.UNDO_FILE.exists(),
+                    "cookie_settings": core.cookie_status_summary(),
                 }
             )
             return
@@ -2304,8 +2312,31 @@ class MusicStationHandler(BaseHTTPRequestHandler):
                     x for x in (cfg.get("excluded_folders") or [])
                     if str(Path(x).resolve()).lower() != target_ex and str(x).strip().lower() != target_ex
                 ]
+            if "cookie_browsers" in payload:
+                raw_browsers = payload.get("cookie_browsers") or []
+                if isinstance(raw_browsers, list):
+                    allowed = set(core._ALLOWED_COOKIE_BROWSERS)
+                    cfg["cookie_browsers"] = [
+                        str(b).strip().lower() for b in raw_browsers if str(b).strip().lower() in allowed
+                    ]
+                    core.reset_broken_browsers()
             _storage.save_config(cfg)
-            self._send_json({"ok": True, "scan_usb": bool(cfg.get("scan_usb", True)), "excluded_folders": cfg.get("excluded_folders") or []})
+            cookie_res = None
+            if payload.get("clear_cookies_file"):
+                cookie_res = core.clear_cookies_file()
+            elif "cookies_text" in payload:
+                cookie_res = core.save_cookies_text(str(payload.get("cookies_text") or ""))
+                if not cookie_res.get("ok"):
+                    self._send_error_json(400, cookie_res.get("error") or "cookies.txt 格式无效", error_code="INVALID_COOKIES")
+                    return
+            self._send_json(
+                {
+                    "ok": True,
+                    "scan_usb": bool(cfg.get("scan_usb", True)),
+                    "excluded_folders": cfg.get("excluded_folders") or [],
+                    "cookie_settings": core.cookie_status_summary(),
+                }
+            )
             return
 
         if path == "/api/cache/clear":
@@ -2922,7 +2953,11 @@ class MusicStationHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/smart/resolve":
-            res = _smart_resolve_query((payload.get("text") or "").strip(), (payload.get("source") or "bilibili").strip().lower())
+            res = _smart_resolve_query(
+                (payload.get("text") or "").strip(),
+                (payload.get("source") or "bilibili").strip().lower(),
+                preview_first=bool(payload.get("preview_first", False)),
+            )
             self._send_json(res, status=200 if res.get("ok") else 400)
             return
 

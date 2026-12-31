@@ -464,8 +464,29 @@
       const cache = info.cache || { transcode: { bytes: 0, count: 0 }, covers: { bytes: 0, count: 0 }, lyrics: { bytes: 0, count: 0 }, total_bytes: 0 };
       const folders = info.folders || [];
       const exTracks = info.excluded_tracks || [];
+      const ck = info.cookie_settings || { has_cookies_file: false, cookies_file_domains: [], cookie_browsers: [] };
+      const ckBrowsers = new Set(ck.cookie_browsers || []);
 
       return `
+        <div class="set-card">
+          <h4>抓歌来源 Cookie 授权（本机可选 · 抖音 / B站 Hi-Res）</h4>
+          <p class="set-desc">开源版默认关闭浏览器 Cookie 读取。仅当抓取抖音原链或 B 站高音质受限时，可在本机主动开启（仅保存于本机配置，绝不上传）。</p>
+          <div class="set-pills" style="margin-top:8px;">
+            <button type="button" class="set-pill ${ckBrowsers.has('edge') ? 'active' : ''}" data-cookie-browser="edge">${ckBrowsers.has('edge') ? '✓ ' : ''}允许本机 Edge</button>
+            <button type="button" class="set-pill ${ckBrowsers.has('chrome') ? 'active' : ''}" data-cookie-browser="chrome">${ckBrowsers.has('chrome') ? '✓ ' : ''}允许本机 Chrome</button>
+            <button type="button" class="set-pill ${ckBrowsers.has('firefox') ? 'active' : ''}" data-cookie-browser="firefox">${ckBrowsers.has('firefox') ? '✓ ' : ''}允许本机 Firefox</button>
+          </div>
+          <div style="margin-top:10px;font-size:12px;color:var(--text-2);">
+            本地 cookies.txt 状态：${ck.has_cookies_file
+              ? `<strong style="color:var(--accent);">已配置</strong>${(ck.cookies_file_domains || []).length ? `（含 ${esc(ck.cookies_file_domains.join(' / '))}）` : ''}`
+              : '未配置'}
+          </div>
+          <textarea id="settings-cookies-text" rows="3" class="dialog-input" style="margin-top:8px;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;" placeholder="可选：粘贴 Netscape 格式 cookies.txt 内容（保存至隐藏缓存目录）"></textarea>
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="am-btn-tint btn-xs" data-set-act="save-cookies-text">保存 cookies.txt</button>
+            ${ck.has_cookies_file ? `<button type="button" class="am-btn-glass btn-xs" data-set-act="clear-cookies-file">清除 cookies.txt</button>` : ''}
+          </div>
+        </div>
         <div class="set-card">
           <h4>音乐目录与一键整理</h4>
           <div class="delete-path-box">${esc(info.archive_dir || '')}</div>
@@ -710,9 +731,62 @@
           return;
         }
 
+        const ckBtn = e.target.closest('[data-cookie-browser]');
+        if (ckBtn) {
+          const browser = ckBtn.dataset.cookieBrowser;
+          const cur = new Set(((hostLibraryInfo && hostLibraryInfo.cookie_settings && hostLibraryInfo.cookie_settings.cookie_browsers) || []));
+          if (cur.has(browser)) cur.delete(browser);
+          else cur.add(browser);
+          const res = await fetch('/api/settings/library', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cookie_browsers: Array.from(cur) }),
+          });
+          if (res.ok) {
+            if (LM.ctx) LM.ctx.toast(cur.has(browser) ? `已在本机开启 ${browser} Cookie 授权` : `已关闭 ${browser} Cookie 授权`);
+            await refreshHostLibraryInfo();
+            render();
+          }
+          return;
+        }
+
         const actBtn = e.target.closest('[data-set-act]');
         if (!actBtn) return;
         const act = actBtn.dataset.setAct;
+        if (act === 'save-cookies-text') {
+          const txt = ($('settings-cookies-text')?.value || '').trim();
+          if (!txt) {
+            if (LM.ctx) LM.ctx.toast('请先粘贴 cookies.txt 内容');
+            return;
+          }
+          const res = await fetch('/api/settings/library', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cookies_text: txt }),
+          });
+          const data = await res.json();
+          if (res.ok && data.ok) {
+            if (LM.ctx) LM.ctx.toast('本地 cookies.txt 已保存，抓歌立即生效');
+            await refreshHostLibraryInfo();
+            render();
+          } else if (LM.ctx) {
+            LM.ctx.toast(data.error || 'cookies.txt 保存失败');
+          }
+          return;
+        }
+        if (act === 'clear-cookies-file') {
+          const res = await fetch('/api/settings/library', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clear_cookies_file: true }),
+          });
+          if (res.ok) {
+            if (LM.ctx) LM.ctx.toast('已清除本地 cookies.txt');
+            await refreshHostLibraryInfo();
+            render();
+          }
+          return;
+        }
         if (act === 'pro-sleep-custom' && LM.playbackPro) {
           const mins = Math.max(1, Math.min(360, Number($('settings-sleep-custom')?.value || 0)));
           if (mins > 0) {

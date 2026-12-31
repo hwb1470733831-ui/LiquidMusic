@@ -95,14 +95,18 @@ def _pick_best_audio_stream(info: dict) -> tuple[str, dict[str, str], str, bool,
         ext = (fmt.get("ext") or "").lower()
         if acodec == "none":
             continue
-        is_hls = "m3u8" in proto or url.lower().endswith(".m3u8") or "dash" in proto
-        if is_hls:
-            # 优先直连 HTTP 音轨以便支持原生 Range 拖动
+        # 仅跳过需要分段清单拼接的 HLS/MPD 流；B站单文件 m4s 音轨直链完全支持原生 Range 播放
+        is_manifest = (
+            "m3u8" in proto
+            or proto in ("dash", "http_dash_segments", "ism")
+            or url.lower().endswith((".m3u8", ".mpd"))
+        )
+        if is_manifest and ".m4s" not in url.lower():
             continue
         is_audio_only = vcodec in ("none", "")
-        # 浏览器兼容度排序：m4a/mp4/aac > mp3 > webm/opus > ogg
+        # 浏览器兼容度排序：m4a/mp4/m4s/aac > mp3 > webm/opus > ogg
         compat = 0
-        if ext in ("m4a", "mp4") or "mp4a" in acodec or "aac" in acodec:
+        if ext in ("m4a", "mp4", "m4s") or "mp4a" in acodec or "aac" in acodec:
             compat = 40
             ctype = "audio/mp4"
         elif ext == "mp3" or "mp3" in acodec:
@@ -114,6 +118,9 @@ def _pick_best_audio_stream(info: dict) -> tuple[str, dict[str, str], str, bool,
         elif ext == "ogg" or "vorbis" in acodec:
             compat = 25
             ctype = "audio/ogg"
+        elif ext == "flac" or "flac" in acodec:
+            compat = 34
+            ctype = "audio/flac"
         else:
             compat = 10
             ctype = "audio/mp4"
@@ -141,40 +148,52 @@ def _pick_best_audio_stream(info: dict) -> tuple[str, dict[str, str], str, bool,
     return "", {}, "", False, duration, ""
 
 
-def _extract_yt_dlp_json(url: str, timeout: float = 16.0) -> tuple[dict | None, str]:
-    yt_bin = core.resolve_tool("yt-dlp") or "yt-dlp"
-    cmd = [
-        yt_bin,
-        "--dump-single-json",
-        "--no-playlist",
-        "--no-warnings",
-        "--skip-download",
-        "-f",
-        "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best",
-    ]
-    proxy = core.detect_proxy()
-    if proxy:
-        cmd += ["--proxy", proxy]
-    cmd.append(url)
+def _extract_yt_dlp_json(url: str, timeout: float = 18.0) -> tuple[dict | None, str]:
+    clean_url = core.expand_short_url(url)
+    ytc = core.yt_cmd()
+    if not ytc:
+        return None, "yt-dlp not available"
+    base_cmd = (
+        ytc
+        + [
+            "--dump-single-json",
+            "--no-playlist",
+            "--no-warnings",
+            "--skip-download",
+            "-f",
+            "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best",
+        ]
+        + core._net_args_for(clean_url)
+    )
     kwargs: dict[str, Any] = dict(capture_output=True, text=True, encoding="utf-8", errors="ignore", timeout=timeout)
     if os.name == "nt":
         kwargs["creationflags"] = 0x08000000
-    try:
-        res = subprocess.run(cmd, **kwargs)
-    except subprocess.TimeoutExpired:
-        return None, "timeout"
-    except Exception as e:
-        return None, str(e)
 
-    if res.returncode != 0 or not (res.stdout or "").strip():
-        return None, (res.stderr or res.stdout or "extract failed").strip()
+    last_err = ""
+    for tag, cv in core.cookie_variants():
+        cmd = base_cmd + cv + [clean_url]
+        try:
+            res = subprocess.run(cmd, **kwargs)
+        except subprocess.TimeoutExpired:
+            last_err = "timeout"
+            continue
+        except Exception as e:
+            last_err = str(e)
+            continue
 
-    try:
-        line = res.stdout.strip().splitlines()[-1]
-        data = json.loads(line)
-        return (data if isinstance(data, dict) else None), ""
-    except Exception as e:
-        return None, str(e)
+        if res.returncode == 0 and (res.stdout or "").strip():
+            try:
+                line = res.stdout.strip().splitlines()[-1]
+                data = json.loads(line)
+                if isinstance(data, dict):
+                    return data, ""
+            except Exception as e:
+                last_err = str(e)
+                continue
+        last_err = (res.stderr or res.stdout or "extract failed").strip()
+        core._note_cookie_failure(tag, last_err)
+
+    return None, last_err or "extract failed"
 
 
 def preview_direct_url(url: str) -> dict:
@@ -313,12 +332,15 @@ def create_preview_session(url: str, title: str = "", artist: str = "", thumbnai
             "error": "该来源仅提供受限或非直连音轨，暂不支持在线试听",
         }
 
-    # B 站等来源必须带 Referer，否则 403
-    if "bilibili.com" in clean_url.lower() and "Referer" not in hdrs:
+    # B站 / 抖音等来源必须带 Referer，否则上游 CDN 返回 403
+    low_u = clean_url.lower()
+    if ("bilibili.com" in low_u or "b23.tv" in low_u) and "Referer" not in hdrs:
         hdrs["Referer"] = "https://www.bilibili.com/"
+    elif ("douyin.com" in low_u or "iesdouyin.com" in low_u) and "Referer" not in hdrs:
+        hdrs["Referer"] = "https://www.douyin.com/"
     hdrs.setdefault(
         "User-Agent",
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     )
 
     sid = _store_session(
@@ -372,8 +394,17 @@ def proxy_preview_stream(handler, preview_id: str) -> None:
     if rng:
         req_headers["Range"] = rng
 
-    req = urllib.request.Request(sess["stream_url"], headers=req_headers, method="GET")
-    opener = core._build_opener(use_proxy=True) if hasattr(core, "_build_opener") else urllib.request.build_opener()
+    stream_url = sess["stream_url"]
+    req = urllib.request.Request(stream_url, headers=req_headers, method="GET")
+    handlers = []
+    # 国内音频 CDN（B站 bilivideo / 抖音 douyinvod）直连，海外 CDN 自动走代理
+    if core.is_china_direct_url(stream_url) or core.is_china_direct_url(sess.get("source_url") or ""):
+        handlers.append(urllib.request.ProxyHandler({}))
+    else:
+        proxy = core.effective_proxy()
+        if proxy:
+            handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    opener = urllib.request.build_opener(*handlers)
 
     try:
         upstream = opener.open(req, timeout=20.0)
@@ -387,7 +418,12 @@ def proxy_preview_stream(handler, preview_id: str) -> None:
 
     try:
         status = getattr(upstream, "status", 200) or 200
-        ctype = upstream.headers.get("Content-Type") or sess.get("content_type") or "audio/mp4"
+        up_ctype = (upstream.headers.get("Content-Type") or "").strip().lower()
+        # 上游 B站 m4s 音轨常返回 video/mp4 或 application/octet-stream，统一规范为 audio/* 确保 <audio> 全浏览器兼容
+        if up_ctype.startswith("audio/"):
+            ctype = upstream.headers.get("Content-Type")
+        else:
+            ctype = sess.get("content_type") or "audio/mp4"
         clen = upstream.headers.get("Content-Length")
         crange = upstream.headers.get("Content-Range")
         accept_ranges = upstream.headers.get("Accept-Ranges") or ("bytes" if (status == 206 or crange) else "none")

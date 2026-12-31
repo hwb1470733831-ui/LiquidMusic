@@ -20,6 +20,8 @@
     perfTier: 'high', // high | medium | low
     slowFrameAccum: 0,
     particles: [],
+    waveRings: [],
+    waveSpawnAccum: 0,
     particleCanvas: null,
     spectrumCanvas: null,
     rootStyleApplied: false,
@@ -133,19 +135,22 @@
     return true;
   }
 
-  function drawVinylSpectrum(mode) {
+  function drawVinylSpectrum(dt, mode, isPlaying) {
     const cv = vis.spectrumCanvas;
     if (!cv) return;
     const discArt = $('imm-disc-art');
     const immOv = $('immersive-overlay');
-    if (!immOv || immOv.hidden || !discArt || discArt.hidden || mode === 'soft' || mode === 'quiet') {
+    if (!immOv || immOv.hidden || !discArt || discArt.hidden || mode === 'quiet') {
+      vis.waveRings = [];
       const ctx = cv.getContext('2d');
       if (ctx) ctx.clearRect(0, 0, cv.width, cv.height);
       return;
     }
 
     const rect = discArt.getBoundingClientRect();
-    const size = Math.round(Math.max(180, Math.min(440, rect.width || 320)));
+    // Canvas 覆写为 discArt 的 140%（inset: -20%），留出充足外扩光波空间绝不裁切
+    const discSize = Math.max(180, Math.min(440, rect.width || 336));
+    const size = Math.round(discSize * 1.4);
     const dpr = Math.min(vis.perfTier === 'low' ? 1 : 2, window.devicePixelRatio || 1);
     const targetPx = Math.round(size * dpr);
     if (cv.width !== targetPx || cv.height !== targetPx) {
@@ -159,32 +164,88 @@
     ctx.clearRect(0, 0, size, size);
 
     const energy = Math.max(vis.rms, vis.bass);
-    if (energy < 0.008) return;
-
     const cx = size * 0.5;
     const cy = size * 0.5;
-    const baseR = size * 0.468;
-    const barCount = vis.perfTier === 'low' ? 32 : (mode === 'immersive' ? 64 : 48);
-    const gain = mode === 'immersive' ? 22 : 14;
+    // disc-platter 占 discArt 94% 直径 => 半径 = discSize * 0.47
+    const baseR = discSize * 0.474;
+    const maxRingR = size * 0.492;
+    const isLight =
+      document.documentElement.getAttribute('data-theme') !== 'dark' &&
+      !immOv.classList.contains('night-dim');
+
+    // 1. 向外扩散的柔和音频光波涟漪环（随播放与低频鼓点一圈圈平滑荡开）
+    if (isPlaying && energy > 0.01) {
+      vis.waveSpawnAccum += dt;
+      const interval = mode === 'immersive' ? 0.72 : mode === 'soft' ? 1.35 : 0.96;
+      const beatTrigger = vis.beat > 0.32 && vis.waveSpawnAccum > 0.38;
+      if (vis.waveSpawnAccum >= interval || beatTrigger) {
+        vis.waveSpawnAccum = 0;
+        if (vis.waveRings.length < 5) {
+          vis.waveRings.push({
+            progress: 0,
+            speed: (mode === 'immersive' ? 0.56 : 0.46) + Math.min(0.24, vis.bass * 0.35),
+            strength: Math.min(1, 0.45 + energy * 1.15 + vis.beat * 0.45),
+            hueAlt: vis.waveRings.length % 2 === 1,
+          });
+        }
+      }
+    }
+
+    if (vis.waveRings.length) {
+      ctx.save();
+      const alive = [];
+      for (const ring of vis.waveRings) {
+        ring.progress += dt * ring.speed;
+        if (ring.progress >= 1) continue;
+        alive.push(ring);
+        const eased = 1 - Math.pow(1 - ring.progress, 2.2);
+        const r = baseR + (maxRingR - baseR) * eased;
+        const fade = Math.pow(1 - ring.progress, 1.55);
+        const alpha = Math.min(0.68, ring.strength * fade * (isLight ? 0.58 : 0.66));
+        const lw = Math.max(0.7, (2.4 - ring.progress * 1.5) * (0.85 + ring.strength * 0.35));
+
+        const strokeRgb = isLight
+          ? (ring.hueAlt ? '99, 102, 241' : '37, 99, 235')
+          : (ring.hueAlt ? '196, 181, 253' : '147, 197, 253');
+        ctx.strokeStyle = `rgba(${strokeRgb}, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = lw;
+        ctx.shadowColor = `rgba(${strokeRgb}, ${(alpha * 0.75).toFixed(3)})`;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      vis.waveRings = alive;
+      ctx.restore();
+    }
+
+    if (energy < 0.008 || mode === 'soft') return;
+
+    // 2. 围绕黑胶圆盘外缘 360° 随真实音频频段跳动的放射声纹光柱
+    const barCount = vis.perfTier === 'low' ? 36 : (mode === 'immersive' ? 72 : 56);
+    const gain = mode === 'immersive' ? 26 : 18;
     const freq = vis.freqData;
 
     ctx.save();
     ctx.lineCap = 'round';
-    ctx.lineWidth = mode === 'immersive' ? 2.4 : 1.9;
+    ctx.lineWidth = mode === 'immersive' ? 2.4 : 2.0;
 
     for (let i = 0; i < barCount; i++) {
       const angle = (i / barCount) * Math.PI * 2 - Math.PI * 0.5;
       const binIdx = freq ? Math.min(freq.length - 1, Math.floor((i / barCount) * 44)) : 0;
       const val = freq ? freq[binIdx] / 255 : energy;
-      // 镜像对称感与克制上限
-      const barLen = Math.min(size * 0.065, Math.max(2, (val * gain + vis.beat * 5) * Math.min(1, energy * 4.5)));
-      const x1 = cx + Math.cos(angle) * baseR;
-      const y1 = cy + Math.sin(angle) * baseR;
-      const x2 = cx + Math.cos(angle) * (baseR + barLen);
-      const y2 = cy + Math.sin(angle) * (baseR + barLen);
+      const barLen = Math.min(size * 0.072, Math.max(2.5, (val * gain + vis.beat * 6) * Math.min(1, energy * 4.5)));
+      const x1 = cx + Math.cos(angle) * (baseR + 2);
+      const y1 = cy + Math.sin(angle) * (baseR + 2);
+      const x2 = cx + Math.cos(angle) * (baseR + 2 + barLen);
+      const y2 = cy + Math.sin(angle) * (baseR + 2 + barLen);
 
-      const alpha = Math.min(0.82, 0.18 + val * 0.62);
-      ctx.strokeStyle = i % 3 === 0 ? `rgba(147, 197, 253, ${alpha.toFixed(2)})` : `rgba(255, 255, 255, ${(alpha * 0.85).toFixed(2)})`;
+      const alpha = Math.min(0.86, 0.22 + val * 0.64);
+      if (isLight) {
+        ctx.strokeStyle = i % 3 === 0 ? `rgba(79, 70, 229, ${(alpha * 0.78).toFixed(2)})` : `rgba(37, 99, 235, ${(alpha * 0.72).toFixed(2)})`;
+      } else {
+        ctx.strokeStyle = i % 3 === 0 ? `rgba(147, 197, 253, ${alpha.toFixed(2)})` : `rgba(255, 255, 255, ${(alpha * 0.85).toFixed(2)})`;
+      }
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
@@ -313,10 +374,10 @@
     const isPlaying = !!(audio && !audio.paused && !audio.ended);
     sampleAudioBands(isPlaying);
     applyDomReactivity(mode);
-    drawVinylSpectrum(mode);
+    drawVinylSpectrum(dt, mode, isPlaying);
     drawParticles(dt, mode);
 
-    if (isPlaying || vis.rms > 0.004 || vis.bass > 0.004) {
+    if (isPlaying || vis.rms > 0.004 || vis.bass > 0.004 || vis.waveRings.length > 0) {
       vis.rafId = requestAnimationFrame(stepFrame);
     } else {
       vis.rafId = null;

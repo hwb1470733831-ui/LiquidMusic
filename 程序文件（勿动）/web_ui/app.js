@@ -3070,8 +3070,8 @@
 
   function applyDiscModeUI() {
     $('imm-disc-art').hidden = !state.discMode;
-    $('imm-square-art').hidden = state.standbyMode && state.discMode;
-    $('imm-artwork-stage').classList.toggle('with-sleeve', state.discMode && !state.standbyMode);
+    $('imm-square-art').hidden = state.discMode;
+    $('imm-artwork-stage').classList.remove('with-sleeve');
     $('btn-toggle-disc-mode').textContent = state.discMode
       ? t('player.discToSquare', '切方封面')
       : t('player.squareToDisc', '切旋转光盘');
@@ -4053,6 +4053,31 @@
             $('smart-progress-text').textContent = `未获取成功：${reason}`;
             setCandidateBtnState(sourceBtn, 'error', reason);
             toast(`未获取成功：${reason}`);
+            // 直链抓取失败（尤其是抖音缺 Cookie）时，自动提供一键文案搜无损源 + 一键开启本机浏览器 Cookie 重试
+            if (!sourceBtn) {
+              const hint = state.pendingDirectHint || '';
+              const isCookieIssue = /cookie|抖音|douyin|风控|登录/i.test(reason) || state.pendingDirectPlatform === '02_Douyin';
+              const canManageCookie = !state.guestMode;
+              $('smart-results').innerHTML = `
+                <div class="smart-empty" style="text-align:left;padding:18px 20px;line-height:1.6;">
+                  <div style="font-weight:700;font-size:14px;color:var(--text);margin-bottom:6px;">直链提取受限：${esc(reason)}</div>
+                  <div style="font-size:12.5px;color:var(--text-2);margin-bottom:12px;">
+                    ${isCookieIssue
+                      ? '抖音/部分高音质视频要求携带本机 Cookie 才允许直接提取；你也可以直接用标题搜全网公开无损音源。'
+                      : '你可以尝试用歌名关键词搜公开无损音源，或点击下方“详情”查看具体原因。'}
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    ${hint
+                      ? `<button type="button" class="am-btn-red btn-xs" data-fallback-search="${esc(hint)}">🔎 搜「${esc(hint.slice(0, 22))}」无损音源</button>`
+                      : ''}
+                    ${isCookieIssue && canManageCookie
+                      ? `<button type="button" class="am-btn-tint btn-xs" data-enable-cookie-retry="1">🔑 开启本机 Edge/Chrome Cookie 并重试</button>
+                         <button type="button" class="am-btn-glass btn-xs" data-open-cookie-settings="1">粘贴 cookies.txt</button>`
+                      : ''}
+                  </div>
+                </div>
+              `;
+            }
           }
         } catch (pollErr) {
           consecutiveErrors += 1;
@@ -4168,14 +4193,21 @@
 
       if (data.mode === 'direct_url') {
         state.pendingDirectText = data.text;
+        state.pendingDirectHint = data.share_hint || '';
+        state.pendingDirectPlatform = data.platform || '';
         if (!(LM.preview && LM.preview.isActive())) $('smart-meta-bar').hidden = true;
+        const pLabel = data.platform_label || '视频链接';
         if (data.page_count > 1) {
-          $('smart-multip-text').textContent = `检测到该链接包含 ${data.page_count} 个分 P / 合集音轨`;
+          $('smart-multip-text').textContent = `检测到该 ${pLabel} 链接包含 ${data.page_count} 个分 P / 合集音轨`;
           $('smart-multip-bar').hidden = false;
           $('smart-results').innerHTML = `<div class="smart-empty">请选择上方「仅获取第 1 首」或「全部批量获取」</div>`;
         } else {
-          $('smart-results').innerHTML = `<div class="smart-empty">已识别多条链接，正在后台批量获取...</div>`;
-          submitExtractTask(data.text, false, null);
+          const countDesc = data.url_count > 1 ? `已识别 ${data.url_count} 条链接` : `已识别 ${pLabel} 链接`;
+          const hintBtn = data.share_hint
+            ? `<div style="margin-top:10px;"><button type="button" class="am-btn-glass btn-xs" data-fallback-search="${esc(data.share_hint)}">改为用标题「${esc(data.share_hint.slice(0, 20))}」搜其他音源</button></div>`
+            : '';
+          $('smart-results').innerHTML = `<div class="smart-empty"><div>${esc(countDesc)}，正在后台极速抓取最高无损音频...</div>${hintBtn}</div>`;
+          submitExtractTask(data.text, false, null, data.share_hint || '');
         }
         return;
       }
@@ -5918,6 +5950,41 @@
           const svg = wlBtn.querySelector('svg');
           if (svg) svg.setAttribute('fill', added ? 'currentColor' : 'none');
         }
+        return;
+      }
+
+      // 0) 直链抓取兜底按钮：用文案标题搜无损源 / 一键开启本机 Cookie 重试 / 打开 Cookie 设置
+      const fbSearch = e.target.closest('[data-fallback-search]');
+      if (fbSearch) {
+        const kw = fbSearch.dataset.fallbackSearch || '';
+        if (kw) runSmartQuery(kw);
+        return;
+      }
+      const cookieRetry = e.target.closest('[data-enable-cookie-retry]');
+      if (cookieRetry) {
+        cookieRetry.disabled = true;
+        cookieRetry.textContent = '正在开启本机 Cookie...';
+        try {
+          const r = await fetch('/api/settings/library', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cookie_browsers: ['edge', 'chrome'] }),
+          });
+          if (r.ok && state.pendingDirectText) {
+            toast('已在本机开启 Edge/Chrome Cookie 授权，正在重试抓取...');
+            submitExtractTask(state.pendingDirectText, false, null, state.pendingDirectHint || '');
+          } else {
+            toast('开启 Cookie 授权失败，请在设置中心手动粘贴 cookies.txt');
+          }
+        } catch {
+          toast('开启 Cookie 授权失败');
+        }
+        return;
+      }
+      const openCookieSet = e.target.closest('[data-open-cookie-settings]');
+      if (openCookieSet) {
+        $('modal-extract').hidden = true;
+        if (LM.settings && LM.settings.open) LM.settings.open('library');
         return;
       }
 

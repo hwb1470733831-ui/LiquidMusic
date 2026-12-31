@@ -1,4 +1,4 @@
-name: Build macOS Release
+name: Build & Release (Windows & macOS)
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       bundle_ffmpeg:
-        description: "Bundle static FFmpeg & FFprobe inside LiquidMusic.app"
+        description: "Bundle static FFmpeg & FFprobe inside macOS LiquidMusic.app"
         required: false
         default: true
         type: boolean
@@ -16,6 +16,55 @@ permissions:
   contents: write
 
 jobs:
+  build-windows:
+    name: Build Windows (x64 Setup & Portable)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Ensure FFmpeg & Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --no-progress -y
+          }
+          $isccPaths = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          )
+          if (-not ($isccPaths | Where-Object { Test-Path $_ }) -and -not (Get-Command ISCC -ErrorAction SilentlyContinue)) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Install Windows build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r "程序文件（勿动）/requirements.txt" pyinstaller pillow
+
+      - name: Build, smoke-test & package Windows Setup.exe and Portable.zip
+        run: python "程序文件（勿动）/build_release.py"
+
+      - name: List Windows release artifacts
+        shell: pwsh
+        run: Get-ChildItem release/
+
+      - name: Upload Windows build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiquidMusic-Windows-x64
+          path: |
+            release/LiquidMusic-Setup.exe
+            release/LiquidMusic-Setup.exe.sha256
+            release/LiquidMusic-Portable.zip
+            release/LiquidMusic-Portable.zip.sha256
+          retention-days: 30
+
   build-macos:
     name: Build macOS (${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
@@ -70,12 +119,12 @@ jobs:
           retention-days: 30
 
   publish-release:
-    name: Attach macOS DMG & ZIP to GitHub Release
-    needs: build-macos
+    name: Publish Windows & macOS Assets to GitHub Release
+    needs: [build-windows, build-macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: Download all macOS artifacts
+      - name: Download all Windows & macOS artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -91,6 +140,7 @@ jobs:
           prerelease: false
           generate_release_notes: true
           files: |
+            artifacts/*.exe
             artifacts/*.dmg
             artifacts/*.zip
             artifacts/*.sha256
