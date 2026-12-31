@@ -43,12 +43,19 @@ jobs:
           }
 
       - name: Install Windows build dependencies
+        shell: python
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r "程序文件（勿动）/requirements.txt" pyinstaller pillow
+          import pathlib, subprocess, sys
+          req = pathlib.Path("程序文件（勿动）") / "requirements.txt"
+          subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "pip"], check=True)
+          subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(req), "pyinstaller", "pillow"], check=True)
 
       - name: Build, smoke-test & package Windows Setup.exe and Portable.zip
-        run: python "程序文件（勿动）/build_release.py"
+        shell: python
+        run: |
+          import pathlib, subprocess, sys
+          script = pathlib.Path("程序文件（勿动）") / "build_release.py"
+          subprocess.run([sys.executable, str(script)], check=True)
 
       - name: List Windows release artifacts
         shell: pwsh

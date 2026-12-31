@@ -29,8 +29,12 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install core Python dependencies
-        run: python -m pip install -r "程序文件（勿动）/requirements.txt"
+      - name: Install core Python & test dependencies
+        shell: python
+        run: |
+          import pathlib, subprocess, sys
+          req = pathlib.Path("程序文件（勿动）") / "requirements.txt"
+          subprocess.run([sys.executable, "-m", "pip", "install", "-r", str(req), "pillow"], check=True)
 
       - name: Python syntax check
         shell: python
